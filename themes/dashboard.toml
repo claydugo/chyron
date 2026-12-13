@@ -1,0 +1,67 @@
+lines = [
+  ["session", "git", "pr", "fill", "clock", "time"],
+  ["model", "fill", "context"],
+  ["cache", "fill", "five", "seven", "spend"],
+]
+separator = "[   ](rule)"
+levels = [
+  { at = 0, style = "good" },
+  { at = 50, style = "warn" },
+  { at = 80, style = "hot" },
+]
+
+[bar]
+width = 24
+full = "█"
+empty = "░"
+
+[segments.session]
+format = "[{name|cut:50|or:new session}](bold ink)"
+priority = 95
+
+[segments.git]
+format = "[⎇ {branch|cut:30}](accent)( [⊂ {worktree}](dim))"
+priority = 85
+
+[segments.pr]
+format = "[PR #{number} {state}](case:state)"
+cases = { approved = "good", changes_requested = "hot", _ = "warn" }
+priority = 80
+
+[segments.clock]
+type = "cost"
+format = "[{duration} session · {api_duration} api](dim)( [· +{added} −{removed}](dim))"
+priority = 40
+
+[segments.time]
+format = "[{now}](bold)"
+priority = 30
+
+[segments.model]
+bar = { width = 5, full = "▰", empty = "▱" }
+format = "[{name}](bold)( [{effort}](dim))( [{effort_bar}](accent))( {?fast}⚡)( [{?thinking}✻ thinking](accent))"
+priority = 90
+
+[segments.context]
+format = "[context](dim) [{bar}](level:percent) [{input|human}](bold level:percent)[ of {compact|human} · {remaining}% until compact](dim)"
+priority = 95
+
+[segments.cache]
+format = "[cache](dim) [{warm}](bold case:warm)( [{expires_in} left](dim))( [{hit}% hit](dim))( [{misses|min:1} misses](hot))( [rebuild {recache}k](dim))"
+cases = { warm = "glow", _ = "link" }
+priority = 80
+
+[segments.five]
+type = "limits"
+format = "[5h](dim) [{five_percent}%](bold level:five_percent)( [resets {five_reset_in}](dim))"
+priority = 85
+
+[segments.seven]
+type = "limits"
+format = "[7d](dim) [{seven_percent}%](bold level:seven_percent)( [pace {seven_pace}](dim))( [resets {seven_reset_in}](dim))"
+priority = 86
+
+[segments.spend]
+type = "cost"
+format = "[${usd}](bold)( [${per_hour}/h](dim))"
+priority = 50

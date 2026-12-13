@@ -1,0 +1,112 @@
+lines = [["model", "context", "cache", "cost", "limits", "pr", "vim", "version"]]
+separator = " [|](dim) "
+color_depth = "auto"
+reserve_columns = 4
+time_format = "%H:%M"
+save_input = true
+levels = [
+  { at = 0, style = "green" },
+  { at = 50, style = "yellow" },
+  { at = 80, style = "red" },
+]
+
+[palette]
+ink = "#e6edf3"
+quiet = "#8b949e"
+rule = "#30363d"
+paper = "#0d1117"
+raised = "#21262d"
+good = "#3fb950"
+warn = "#d29922"
+hot = "#ff7b72"
+accent = "#d2a8ff"
+link = "#79c0ff"
+glow = "#f0883e"
+
+[bar]
+width = 5
+full = "▰"
+empty = "▱"
+
+[segments.model]
+format = "{name}( [{provider}](dim))( [{effort}](dim))( {?fast}⚡)"
+priority = 100
+
+[segments.context]
+format = "[{bar} {percent}%](level:percent) [{used}k/{window}](dim)"
+priority = 90
+
+[segments.cache]
+format = "[cache {hit}%](dim)"
+priority = 40
+
+[segments.cost]
+format = "[${usd}](dim)"
+priority = 60
+
+[segments.limits]
+format = "([5h {five_percent}%](level:five_percent))( [↻{five_reset}](dim))( [·{?five_percent}](dim) [7d {seven_percent}%](level:seven_percent))([7d {seven_percent}%](level:seven_percent){!five_percent})"
+urgent = "{five_percent|min:80}{seven_percent|min:80}"
+priority = 80
+
+[segments.pr]
+format = "[{label} #{number}](case:state)"
+link = "{url}"
+priority = 70
+cases = { approved = "green", changes_requested = "red", _ = "yellow" }
+
+[segments.vim]
+format = "[{short}](case:mode)"
+priority = 60
+cases = { NORMAL = "blue", INSERT = "green", VISUAL = "magenta", "VISUAL LINE" = "magenta", _ = "dim" }
+
+[segments.version]
+format = "[v{version}](dim)"
+priority = 10
+
+[segments.directory]
+format = "[{name}](bold blue)"
+priority = 85
+
+[segments.git]
+format = "[⎇ {branch}](magenta)([{dirty}](yellow))( [{worktree}](dim))"
+priority = 75
+
+[segments.repo]
+type = "git"
+format = "[{repo}](dim)"
+link = "https://{host}/{repo}"
+priority = 30
+
+[segments.session]
+format = "[{name}](italic)"
+priority = 20
+
+[segments.cache_timer]
+type = "cache"
+format = "([{warm}](case:warm))( [{expires_in}](dim))"
+cases = { warm = "green", cold = "red" }
+priority = 40
+
+[segments.lines_changed]
+type = "cost"
+format = "([+{added}](green))( [-{removed}](red))"
+priority = 35
+
+[segments.duration]
+type = "cost"
+format = "[{duration}](dim)( [api {api_duration}](dim))"
+priority = 25
+
+[segments.spend]
+type = "limits"
+format = "[${spend_used}/${spend_limit}](level:spend_percent)( [{spend_period}](dim))"
+priority = 80
+
+[segments.agent]
+format = "([{mode}](yellow))( [{subagents} agents](cyan))( [{tasks} tasks](dim))( [{?sandbox}sandbox](green))"
+priority = 45
+
+[segments.time]
+format = "[{now}](dim)"
+priority = 5

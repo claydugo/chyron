@@ -1,0 +1,54 @@
+lines = [["model", "git", "pr", "context", "cache", "fill", "limits", "cost", "vim"]]
+separator = " "
+levels = [
+  { at = 0, style = "good" },
+  { at = 50, style = "warn" },
+  { at = 80, style = "hot" },
+]
+
+[bar]
+width = 8
+full = "█"
+empty = "░"
+
+[segments.model]
+format = "[ {name}( {effort}) ](bold paper bg:accent)"
+shorter = ["[ {name} ](bold paper bg:accent)"]
+priority = 90
+
+[segments.git]
+format = "[ ⎇ {branch|cut:20} ](link bg:raised)"
+shorter = ["[ {branch|cut:12} ](link bg:raised)"]
+priority = 82
+
+[segments.pr]
+format = "[ {label} #{number} ](bold paper case:state)"
+link = "{url}"
+cases = { approved = "bg:good", changes_requested = "bg:hot", _ = "bg:warn" }
+priority = 76
+
+[segments.context]
+format = "[ {bar} {percent}% ](level:percent bg:raised)"
+shorter = ["[ {percent}% ](level:percent bg:raised)"]
+urgent = "{percent|min:80}"
+priority = 95
+
+[segments.cache]
+format = "([ cache cold ](bold paper bg:hot){?warm|eq:cold})([ {expires_in} ](warn bg:raised){?expires_minutes|max:10})([ cache {hit}% ](quiet bg:raised){!warm|eq:cold}{!expires_minutes|max:10})"
+shorter = ["([ cold ](bold paper bg:hot){?warm|eq:cold})([ {expires_in} ](warn bg:raised){?expires_minutes|max:10})"]
+priority = 68
+
+[segments.limits]
+format = "([ 5h {five_percent}% ](level:five_percent bg:raised) )([ 7d {seven_percent}% ](level:seven_percent bg:raised))"
+shorter = ["[ 7d {seven_percent}% ](level:seven_percent bg:raised)"]
+urgent = "{five_percent|min:80}{seven_percent|min:80}"
+priority = 85
+
+[segments.cost]
+format = "[ ${usd} ](ink bg:raised)"
+priority = 40
+
+[segments.vim]
+format = "[ {short} ](bold paper case:mode)"
+cases = { NORMAL = "bg:link", INSERT = "bg:good", VISUAL = "bg:accent", "VISUAL LINE" = "bg:accent", _ = "bg:quiet" }
+priority = 55

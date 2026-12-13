@@ -1,0 +1,2 @@
+[3mHook up agy status bar[0m [2m|[0m [35m⎇ agy-support[0m [2m|[0m [33mplan[0m [36m1 agents[0m [2m1 tasks[0m [32msandbox[0m                 [2m$1.42[0m
+Gemini Neon [2mhigh[0m [2m|[0m [32m▱▱▱▱▱ 14%[0m [2m100k/1M[0m [2m|[0m [2mcache 24%[0m                  [32m5h 38%[0m [2m↻21:13[0m [2m·[0m [31m7d 83%[0m [2m|[0m [34mN[0m

@@ -1,0 +1,23 @@
+lines = [["label", "context", "limits", "vim"], ["literal"]]
+separator = "[ \\| ](fg:#ff4a1c)"
+levels = [{ at = 0, style = "blue" }, { at = 40, style = "bold 208" }]
+
+[segments.label]
+type = "model"
+format = "[{name} [{effort}](italic bg:black)](underline)( {?fast}fast)( {?thinking}thinking)"
+
+[segments.context]
+format = "[{percent}%](level:percent) of {.context_window.context_window_size}"
+levels = [{ at = 90, style = "red" }]
+
+[segments.limits]
+format = "[{five_percent}%](level:five_percent)"
+link = ""
+
+[segments.vim]
+format = "[{mode}](case:mode)"
+cases = { NORMAL = "bright_cyan" }
+
+[segments.literal]
+type = "text"
+format = "\\{braces\\} \\[brackets\\] \\(parens\\)( dropped {.missing.path})"

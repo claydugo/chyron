@@ -1,0 +1,20 @@
+lines = [["context", "cache", "fill", "limits"]]
+separator = "[  ·  ](rule)"
+levels = [
+  { at = 0, style = "quiet" },
+  { at = 70, style = "warn" },
+  { at = 85, style = "bold hot" },
+]
+
+[segments.context]
+format = "[{input|human}](level:percent)[ of {compact|human}](quiet)"
+priority = 90
+
+[segments.cache]
+format = "[{status}](case:warm)"
+cases = { warm = "quiet", _ = "bold hot" }
+priority = 70
+
+[segments.limits]
+format = "([5h {five_percent}%](level:five_percent) )[7d {seven_percent}%](level:seven_percent)"
+priority = 60

@@ -1,0 +1,47 @@
+lines = [["model", "git", "context", "cache", "fill", "limits", "cost", "vim"]]
+separator = "[ ▏](rule)"
+levels = [
+  { at = 0, style = "quiet" },
+  { at = 60, style = "warn" },
+  { at = 80, style = "bold hot" },
+]
+
+[bar]
+width = 8
+full = "▪"
+empty = "·"
+
+[segments.model]
+format = "[{name}](ink)( [{effort}](quiet))"
+shorter = ["[{name}](ink)"]
+priority = 90
+
+[segments.git]
+format = "[{branch|cut:22}](link)( [{worktree}](quiet))"
+shorter = ["[{branch|cut:14}](link)"]
+priority = 80
+
+[segments.context]
+format = "[{bar}](level:percent) [{percent|lpad:2}%](level:percent)( [{input|human}](quiet))"
+shorter = ["[{percent}%](level:percent)"]
+urgent = "{percent|min:80}"
+priority = 95
+
+[segments.cache]
+format = "([cold{?warm|eq:cold}](bold hot))([{expires_in}](warn){?expires_minutes|max:8})([{hit}%](quiet){?warm|eq:warm}{!expires_minutes|max:8})"
+priority = 65
+
+[segments.limits]
+format = "([5h {five_percent}%](level:five_percent)([ · ](rule){?seven_percent}))([7d {seven_percent}%](level:seven_percent))( [{seven_pace|min:10}](bold hot))"
+shorter = ["([5h {five_percent}%](level:five_percent) )[7d {seven_percent}%](level:seven_percent)"]
+urgent = "{five_percent|min:80}{seven_percent|min:80}"
+priority = 85
+
+[segments.cost]
+format = "[${usd|min:0.1}](quiet)"
+priority = 40
+
+[segments.vim]
+format = "[{short}](case:mode)"
+cases = { NORMAL = "link", INSERT = "good", VISUAL = "accent", "VISUAL LINE" = "accent", _ = "quiet" }
+priority = 50

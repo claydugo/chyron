@@ -1,0 +1,68 @@
+{
+  "cwd": "/home/user/projects/chyron",
+  "session_id": "12345678-abcd-ef01-2345-6789abcdef01",
+  "conversation_id": "12345678-abcd-ef01-2345-6789abcdef01",
+  "conversation_title": "Hook up agy status bar",
+  "transcript_path": "/home/user/.gemini/antigravity-cli/brain/12345678/transcript.jsonl",
+  "model": {
+    "id": "gemini-4-neon-high",
+    "display_name": "Gemini Neon (High)",
+    "effort": "high"
+  },
+  "workspace": {
+    "current_dir": "/home/user/projects/chyron",
+    "project_dir": "/home/user/projects/chyron"
+  },
+  "version": "1.6.4",
+  "context_window": {
+    "total_input_tokens": 88244,
+    "total_output_tokens": 12000,
+    "context_window_size": 1048576,
+    "used_percentage": 14.24,
+    "remaining_percentage": 85.76,
+    "current_usage": {
+      "input_tokens": 63382,
+      "output_tokens": 346,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 20857
+    }
+  },
+  "exceeds_200k_tokens": false,
+  "product": "antigravity",
+  "quota": {
+    "gemini-5h": {
+      "remaining_fraction": 0.62,
+      "reset_time": "2025-12-13T21:13:20Z",
+      "reset_in_seconds": 8000
+    },
+    "gemini-weekly": {
+      "remaining_fraction": 0.17,
+      "reset_time": "2025-12-17T00:00:00Z",
+      "reset_in_seconds": 277200
+    }
+  },
+  "agent_state": "working",
+  "vcs": {
+    "type": "git",
+    "branch": "agy-support"
+  },
+  "cycle_mode": "plan",
+  "sandbox": {
+    "enabled": true
+  },
+  "subagents": [
+    { "name": "research", "role": "Codebase Researcher", "status": "running" },
+    { "name": "research", "role": "Docs Researcher", "status": "completed" }
+  ],
+  "artifact_count": 2,
+  "task_count": 1,
+  "terminal_width": 96,
+  "vim": {
+    "mode": "NORMAL"
+  },
+  "cost": {
+    "total_usd": 1.42,
+    "subagent_usd": 0.12,
+    "estimated": true
+  }
+}

@@ -1,0 +1,39 @@
+lines = [["model", "context", "cache", "git", "fill", "limits", "cost"]]
+powerline = "▶"
+
+[palette]
+gold = "#ffb703"
+orange = "#fb8500"
+scarlet = "#d62839"
+crimson = "#9d0208"
+night = "#370617"
+plum = "#3c1642"
+
+[bar]
+width = 6
+full = "■"
+empty = "·"
+
+[segments.model]
+format = "[ {name}( {effort}) ](bold #2b1100 bg:gold)"
+priority = 90
+
+[segments.context]
+format = "[ {bar} {input|human} ](bold #2b0d00 bg:orange)"
+priority = 95
+
+[segments.cache]
+format = "[ cache {status} ](bold #ffffff bg:scarlet)"
+priority = 70
+
+[segments.git]
+format = "[ ⎇ {branch|cut:24} ](#ffe5ec bg:plum)"
+priority = 80
+
+[segments.limits]
+format = "[ (5h {five_percent}% · )7d {seven_percent}% ](#ffe5ec bg:crimson)"
+priority = 75
+
+[segments.cost]
+format = "[ ${usd} ](#ffb4a2 bg:night)"
+priority = 40

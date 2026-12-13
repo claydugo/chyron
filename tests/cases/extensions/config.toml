@@ -1,0 +1,30 @@
+lines = [["model", "tokens", "hidden", "fill", "pace"], ["session", "cold"]]
+powerline = ">"
+color_depth = "256"
+
+[palette]
+accent = "#ff4a1c"
+
+[segments.model]
+format = "[ {name|upper|cut:6} ](bg:accent #ffffff)"
+
+[segments.tokens]
+type = "context"
+format = "[ {input|human}/{output|human} {.cost.total_duration_ms|duration:ms} ](bg:blue)"
+
+[segments.hidden]
+type = "cost"
+format = "[ ${usd|min:100} ](bg:red)"
+
+[segments.pace]
+type = "limits"
+format = "[ {five_pace} {five_reset_in}{seven_percent|lpad:4}|{.missing|or:none} ](black bg:green)"
+link = ""
+
+[segments.session]
+format = "{name}"
+link = "file://{.transcript_path}"
+
+[segments.cold]
+type = "cache"
+format = "(cold{?warm|eq:cold})(warm{?warm|ne:cold})"

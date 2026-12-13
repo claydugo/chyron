@@ -1,0 +1,54 @@
+{
+  "cwd": "/home/user/projects/chyron",
+  "session_id": "3f9c2a71-8d4e-4b2a-9c1e-5a6b7c8d9e0f",
+  "session_name": "status line rewrite",
+  "transcript_path": "/home/user/.local/share/sessions/3f9c2a71.jsonl",
+  "version": "2.1.346",
+  "fast_mode": false,
+  "exceeds_200k_tokens": false,
+  "model": { "id": "claude-opus-5-5", "display_name": "Opus 5.5" },
+  "workspace": {
+    "current_dir": "/home/user/projects/chyron",
+    "project_dir": "/home/user/projects/chyron",
+    "added_dirs": [],
+    "repo": { "host": "github.com", "owner": "example", "name": "chyron" }
+  },
+  "output_style": { "name": "default" },
+  "cost": {
+    "total_cost_usd": 3.47,
+    "total_duration_ms": 2843000,
+    "total_api_duration_ms": 912000,
+    "total_lines_added": 412,
+    "total_lines_removed": 37
+  },
+  "context_window": {
+    "total_input_tokens": 118400,
+    "total_output_tokens": 9200,
+    "context_window_size": 200000,
+    "used_percentage": 63.4,
+    "remaining_percentage": 36.6,
+    "current_usage": {
+      "input_tokens": 12,
+      "output_tokens": 840,
+      "cache_creation_input_tokens": 2100,
+      "cache_read_input_tokens": 96300
+    }
+  },
+  "effort": { "level": "high" },
+  "thinking": { "enabled": true },
+  "rate_limits": {
+    "five_hour": { "used_percentage": 41, "resets_at": 1765650000 },
+    "seven_day": { "used_percentage": 83, "resets_at": 1766000000 }
+  },
+  "prompt_cache": {
+    "warm": true,
+    "caching_observed": true,
+    "ttl": "1h",
+    "expires_at": null,
+    "requests": 42,
+    "misses": 2,
+    "hit_ratio": 0.95
+  },
+  "vim": { "mode": "NORMAL" },
+  "pr": { "number": 128, "url": "https://github.com/example/chyron/pull/128", "review_state": "approved" }
+}

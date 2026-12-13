@@ -1,0 +1,85 @@
+lines = [
+  ["session", "git", "pr", "agent", "fill", "diff", "cost", "vim"],
+  ["model", "context", "cache", "fill", "seven", "five"],
+]
+separator = "[  ·  ](rule)"
+levels = [
+  { at = 0, style = "good" },
+  { at = 60, style = "warn" },
+  { at = 80, style = "bold hot" },
+]
+
+[bar]
+width = 12
+full = "━"
+empty = "─"
+
+[segments.session]
+format = "[{name|cut:28}](bold ink)"
+shorter = ["[{name|cut:16}](bold ink)"]
+priority = 80
+
+[segments.git]
+format = "[⎇ {branch|cut:28}](link)([{dirty}](warn))( [⊂ {worktree}](quiet))"
+shorter = ["[⎇ {branch|cut:16}](link)([{dirty}](warn))"]
+priority = 88
+
+[segments.pr]
+format = "[{label} #{number}](case:state)"
+shorter = ["[#{number}](case:state)"]
+link = "{url}"
+cases = { approved = "good", changes_requested = "bold hot", _ = "warn" }
+priority = 84
+
+[segments.agent]
+format = "([{mode}](accent))( [{subagents} agents](link))( [{tasks} tasks](quiet))( [{?sandbox}sandbox](good))"
+shorter = ["([{mode}](accent))( [{subagents}a](link))"]
+priority = 65
+
+[segments.diff]
+type = "cost"
+format = "([+{added}](good))( [-{removed}](hot))"
+priority = 45
+
+[segments.cost]
+format = "[${usd}](ink)( [{duration}](quiet))"
+shorter = ["[${usd}](ink)"]
+priority = 55
+
+[segments.vim]
+format = "[{short}](bold case:mode)"
+cases = { NORMAL = "link", INSERT = "good", VISUAL = "accent", "VISUAL LINE" = "accent", _ = "quiet" }
+priority = 60
+
+[segments.model]
+format = "[{name}](bold ink)( [{provider}](quiet))( [{effort}](quiet))( [⚡{?fast}](warn))"
+shorter = ["[{name}](bold ink)"]
+priority = 92
+
+[segments.context]
+format = "[{bar}](level:percent) [{percent}%](level:percent) [{input|human}](ink)[/{compact|human}](quiet)( [· {compact_left|human} left{?percent|min:65}](level:percent))"
+shorter = [
+  "[{bar}](level:percent) [{percent}%](level:percent) [{input|human}/{compact|human}](quiet)",
+  "[{percent}%](level:percent)",
+]
+urgent = "{percent|min:80}"
+priority = 98
+
+[segments.cache]
+format = "([cache cold{?warm|eq:cold}](bold hot))([cache {expires_in}](warn){?expires_minutes|max:8})([cache {expires_minutes}m](quiet){?expires_minutes|min:9})"
+shorter = ["([cold{?warm|eq:cold}](bold hot))([{expires_in}](warn){?expires_minutes|max:8})"]
+priority = 72
+
+[segments.seven]
+type = "limits"
+format = "[7d](quiet) [{seven_percent}%](level:seven_percent)( [{seven_pace|min:10}](bold hot))( [{seven_reset_in}](quiet))"
+shorter = ["[7d](quiet) [{seven_percent}%](level:seven_percent)"]
+urgent = "{seven_percent|min:80}"
+priority = 86
+
+[segments.five]
+type = "limits"
+format = "[5h](quiet) [{five_percent}%](level:five_percent)( [{five_reset_in}](quiet))"
+shorter = ["[5h](quiet) [{five_percent}%](level:five_percent)"]
+urgent = "{five_percent|min:80}"
+priority = 90

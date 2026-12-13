@@ -1,0 +1,82 @@
+[package]
+name = "chyron"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A TOML-configured status line for coding agent CLIs"
+license = "MIT"
+repository = "https://github.com/claydugo/chyron"
+readme = "README.md"
+keywords = ["statusline", "tui", "cli", "agent", "tmux"]
+include = ["/src", "/config", "/themes", "/colors", "/integrations", "/README.md", "/LICENSE"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "chyron"
+path = "src/main.rs"
+
+[dependencies]
+jiff = "1.1.1"
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+toml = "1.2.3"
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+unicode-width = "0.2.3"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/chyron-{ target }-v{ version }.tar.gz"
+bin-dir = "chyron{ binary-ext }"
+pkg-fmt = "tgz"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+
+clone_on_ref_ptr = "deny"
+cognitive_complexity = "deny"
+needless_collect = "deny"
+option_if_let_else = "deny"
+redundant_clone = "deny"
+use_self = "deny"
+
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+empty_drop = "deny"
+empty_enum_variants_with_brackets = "deny"
+empty_structs_with_brackets = "deny"
+error_impl_error = "deny"
+exit = "deny"
+expect_used = "deny"
+infinite_loop = "deny"
+lossy_float_literal = "deny"
+mem_forget = "deny"
+missing_assert_message = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+rc_buffer = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+str_to_string = "deny"
+string_add = "deny"
+string_slice = "deny"
+todo = "deny"
+unimplemented = "deny"
+unnecessary_safety_comment = "deny"
+unwrap_used = "deny"
+
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[lints.rust]
+unsafe_code = "deny"
+unused = { level = "deny", priority = -1 }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

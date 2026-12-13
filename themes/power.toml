@@ -1,0 +1,92 @@
+lines = [
+  ["session", "git", "pr", "diff", "fill", "clock", "spend", "host"],
+  ["model", "context", "cache", "fill", "week", "five", "vim"],
+]
+separator = "[  ](rule)"
+levels = [
+  { at = 0, style = "good" },
+  { at = 50, style = "warn" },
+  { at = 80, style = "hot" },
+]
+
+[bar]
+width = 16
+full = "━"
+empty = "─"
+
+[segments.session]
+format = "[{name|cut:60}](bold ink)"
+shorter = ["[{name|cut:32}](bold ink)", "[{name|cut:16}](bold ink)"]
+priority = 95
+
+[segments.git]
+format = "[{branch|cut:28}](link)([{dirty}](warn))( [⊂ {worktree}](quiet))"
+shorter = ["[{branch|cut:28}](link)([{dirty}](warn))", "[{branch|cut:14}](link)([{dirty}](warn))"]
+priority = 85
+
+[segments.pr]
+format = "[#{number}](case:state)"
+cases = { approved = "good", changes_requested = "hot", draft = "quiet", _ = "warn" }
+priority = 80
+
+[segments.diff]
+type = "cost"
+format = "([+{added|min:1}](good))([ -{removed|min:1}](hot))"
+priority = 30
+
+[segments.clock]
+type = "cost"
+format = "[{duration}](ink)( [{api_duration} api](quiet))"
+shorter = ["[{duration}](ink)"]
+priority = 25
+
+[segments.spend]
+type = "cost"
+format = "[${usd|min:1|round:0}](ink)( [${per_hour|min:1|round:0}/h](quiet))"
+shorter = ["[${usd|min:1|round:0}](ink)"]
+priority = 40
+
+[segments.host]
+type = "command"
+command = "[ -n \"$SSH_CONNECTION\" ] && hostname -s"
+cache_seconds = 3600
+timeout_milliseconds = 200
+format = "[@{output}](bold warn)"
+priority = 90
+
+[segments.model]
+format = "[{name}](ink)( [{provider}](quiet))( [{effort}](quiet))( [{?fast}⚡](warn))"
+shorter = ["[{name}](ink)( [{?fast}⚡](warn))"]
+priority = 90
+
+[segments.context]
+format = "[{bar}](level:percent) [{input|human}](level:percent)([/{compact|human}](quiet))( [{compact_left|human} to compact{?remaining|max:40}](level:percent))"
+shorter = ["[{input|human}](level:percent)([/{compact|human}](quiet))( [{compact_left|human} left{?remaining|max:40}](level:percent))", "[{percent}%](level:percent)"]
+urgent = "{remaining|max:10}"
+priority = 92
+
+[segments.cache]
+format = "([cache warm{?status|eq:warm}](quiet))([cache {expires_minutes|min:11}m](quiet))([cache {expires_in} left{?expires_minutes|max:10}](bold warn))([cache cold{?warm|eq:cold}](bold hot))( [{misses|min:1} missed](hot))( [rebuild {recache}k{?expires_minutes|max:10}](warn))( [next turn re-reads {recache}k{?warm|eq:cold}](hot))"
+shorter = ["([cache {expires_minutes|min:11}m](quiet))([cache {expires_in}{?expires_minutes|max:10}](bold warn))([cache cold{?warm|eq:cold}](bold hot))", "([{expires_minutes|min:11}m](quiet))([{expires_in}{?expires_minutes|max:10}](bold warn))([cold{?warm|eq:cold}](bold hot))"]
+priority = 70
+
+[segments.week]
+type = "limits"
+format = "[7d {seven_percent}%](level:seven_pace)( [{seven_bar}{?seven_pace|min:1}](level:seven_pace))( [pace {seven_pace|min:1}](level:seven_pace))( [resets {seven_reset_in}{?seven_pace|min:1}](quiet))"
+shorter = ["[7d {seven_percent}%](level:seven_pace)( [{seven_pace|min:1}](level:seven_pace))"]
+levels = [{ at = -100, style = "quiet" }, { at = 1, style = "warn" }, { at = 15, style = "bold hot" }]
+bar = { width = 8 }
+urgent = "{seven_pace|min:15}{seven_percent|min:80}"
+priority = 60
+
+[segments.five]
+type = "limits"
+format = "[5h {five_percent}%](level:five_percent)( [resets {five_reset_in}{?five_percent|min:50}](quiet))"
+shorter = ["[5h {five_percent}%](level:five_percent)"]
+urgent = "{five_percent|min:80}"
+priority = 65
+
+[segments.vim]
+format = "[{short}](case:mode)"
+cases = { NORMAL = "link", INSERT = "good", VISUAL = "accent", "VISUAL LINE" = "accent", _ = "quiet" }
+priority = 50

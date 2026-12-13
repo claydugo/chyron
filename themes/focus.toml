@@ -1,0 +1,36 @@
+lines = [["context", "cache_cold", "cache_soon", "five", "week", "review", "fill", "model"]]
+separator = "[   ](rule)"
+
+[segments.context]
+format = "[▲ {remaining|max:30}% to compact](bold warn)"
+priority = 90
+
+[segments.cache_cold]
+type = "cache"
+format = "[▲ cache cold{?warm|eq:cold}](bold hot)"
+priority = 80
+
+[segments.cache_soon]
+type = "cache"
+format = "[▲ cache {expires_minutes|max:5}m left](warn)"
+priority = 75
+
+[segments.five]
+type = "limits"
+format = "[▲ 5h {five_percent|min:80}%](bold hot)"
+priority = 85
+
+[segments.week]
+type = "limits"
+format = "[▲ week {seven_pace|min:10} over pace](warn)"
+priority = 70
+
+[segments.review]
+type = "pr"
+format = "[▲ changes requested{?state|eq:changes_requested}](bold hot)"
+link = "{url}"
+priority = 60
+
+[segments.model]
+format = "[{name}](quiet)"
+priority = 10

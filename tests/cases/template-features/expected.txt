@@ -1,0 +1,2 @@
+[4mOpus 5.5 [0m[3;4;40mhigh[0m thinking[38;2;255;74;28m | [0m63% of 200000[38;2;255;74;28m | [0m[1;38;5;208m41%[0m[38;2;255;74;28m | [0m[96mNORMAL[0m
+{braces} [brackets] (parens)

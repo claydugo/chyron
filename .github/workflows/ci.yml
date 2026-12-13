@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo package --locked --allow-dirty
+
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, toolchain: stable }
+          - { os: macos-latest, toolchain: stable }
+          - { os: ubuntu-latest, toolchain: "1.88" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: cargo build --locked
+      - name: Verify schema, registrations, scripts, and relative doc links
+        run: |
+          target/debug/chyron schema | node -e "JSON.parse(require('fs').readFileSync(0, 'utf8'))"
+          diff -u <(ls themes | sed 's/\.toml$//' | sort) <(target/debug/chyron themes | sort)
+          diff -u <(ls colors | sed 's/\.toml$//' | sort) <(target/debug/chyron colors | sort)
+          sh -n install.sh
+          shellcheck install.sh
+          node --check scripts/render-themes.mjs
+          node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/pi/chyron.ts", "utf8"))); })' | node --input-type=module --check
+          node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/opencode/chyron.ts", "utf8"))); })' | node --input-type=module --check
+          node -e '
+            const fs = require("node:fs"), path = require("node:path");
+            const files = ["README.md", "CONTRIBUTING.md", "docs/customize.md", "docs/reference.md", "docs/tmux.md", ".agents/skills/customize-chyron/SKILL.md", ".agents/skills/contribute-chyron/SKILL.md"];
+            let failed = 0;
+            for (const file of files) {
+              const text = fs.readFileSync(file, "utf8").replace(/```[\s\S]*?```/g, "").replace(/`[^`]*`/g, "");
+              for (const match of text.matchAll(/\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)/g)) {
+                const target = match[1];
+                if (/^https?:\/\//.test(target)) continue;
+                const resolved = path.resolve(path.dirname(file), target);
+                if (!fs.existsSync(resolved)) {
+                  console.error(`Broken link in ${file}: ${target}`);
+                  failed++;
+                }
+              }
+            }
+            if (failed) process.exit(1);
+          '
+      - name: Verify theme and color screenshots are up to date
+        run: |
+          CHYRON_BINARY=target/debug/chyron node scripts/render-themes.mjs
+          git add --intent-to-add docs
+          git diff --exit-code --stat docs
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories licenses bans sources

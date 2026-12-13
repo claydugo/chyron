@@ -1,0 +1,8 @@
+lines = [
+  ["session", "git", "agent", "fill", "cost"],
+  ["model", "context", "cache", "fill", "limits", "vim"],
+]
+color_depth = "16"
+
+[segments.limits]
+link = ""

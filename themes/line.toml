@@ -1,0 +1,43 @@
+lines = [["model", "context", "cache", "git", "pr", "fill", "limits", "cost"]]
+separator = "[  │  ](dim)"
+levels = [
+  { at = 0, style = "good" },
+  { at = 50, style = "warn" },
+  { at = 80, style = "bold hot" },
+]
+
+[bar]
+width = 10
+full = "■"
+empty = "□"
+
+[segments.model]
+format = "[{name}](bold)( [{effort}](dim))"
+priority = 80
+
+[segments.context]
+format = "[{bar}](level:percent) [{input|human}](level:percent)[/{compact|human}](dim)( [▲ {percent|min:80}%](bold hot))"
+urgent = "{percent|min:80}"
+priority = 95
+
+[segments.cache]
+format = "([● cache {expires_in}](good))([● cache warm{?status|eq:warm}](good))([✕ cache cold{?warm|eq:cold}](bold hot))"
+priority = 70
+
+[segments.git]
+format = "[{branch|cut:24}](accent)"
+priority = 65
+
+[segments.pr]
+format = "[#{number}](case:state)( [✓{?state|eq:approved}](good))( [✕{?state|eq:changes_requested}](bold hot))"
+cases = { approved = "good", changes_requested = "hot", _ = "bold" }
+priority = 72
+
+[segments.limits]
+format = "([5h {five_percent}%](level:five_percent)( [▲{?five_percent|min:80}](bold hot)) )[7d {seven_percent}%](level:seven_percent)( [▲{?seven_percent|min:80}](bold hot))"
+urgent = "{five_percent|min:80}{seven_percent|min:80}"
+priority = 85
+
+[segments.cost]
+format = "[${usd}](dim)"
+priority = 40
