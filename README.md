@@ -20,15 +20,23 @@ A fast, local status line and tmux alert tracker for coding agent CLIs. Show con
 Install a prebuilt binary on Linux or macOS (no Rust toolchain needed):
 
 ```sh
+# Homebrew (macOS and Linux)
+brew install claydugo/tap/chyron
+
+# Shell installer (Linux and macOS)
 curl --proto '=https' --tlsv1.2 -fsSL https://github.com/claydugo/chyron/releases/latest/download/install.sh | sh
-chyron install
 ```
 
 Or install with Cargo:
 
 ```sh
 cargo binstall chyron
-# or from source: cargo install --locked --git https://github.com/claydugo/chyron
+# or build from crates.io: cargo install --locked chyron
+```
+
+Then configure your CLIs:
+
+```sh
 chyron install
 ```
 
