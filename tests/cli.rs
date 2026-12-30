@@ -38,11 +38,15 @@ fn invoke(
         command.env(key, value);
     }
     let mut child = command.spawn()?;
-    child
+    if let Err(error) = child
         .stdin
         .take()
         .ok_or("the child has no stdin")?
-        .write_all(input.as_bytes())?;
+        .write_all(input.as_bytes())
+        && error.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        return Err(error.into());
+    }
     Ok(child.wait_with_output()?)
 }
 
