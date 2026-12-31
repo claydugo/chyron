@@ -1263,11 +1263,7 @@ fn check_nested_tmux_client(name: &str, path: &Path) -> (bool, String) {
             format!("  -  {name:<12} no tmux hooks in {}", path.display()),
         );
     };
-    let binary = if cfg!(windows) && !command.starts_with(['"', '\'', '&']) {
-        command.trim().to_owned()
-    } else {
-        command_binary(command)
-    };
+    let binary = command_binary(command);
     if missing_binary(&binary) {
         (
             false,
@@ -1479,11 +1475,7 @@ fn check_antigravity_tmux_hooks() -> (bool, String) {
             ),
         );
     };
-    let binary = if cfg!(windows) && !command.starts_with(['"', '\'', '&']) {
-        command.trim().to_owned()
-    } else {
-        command_binary(command)
-    };
+    let binary = command_binary(command);
     if missing_binary(&binary) {
         (
             false,

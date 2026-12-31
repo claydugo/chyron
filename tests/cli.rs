@@ -126,8 +126,9 @@ fn run(
         Ok(String::from_utf8(output.stdout)?)
     } else {
         Err(format!(
-            "{} {arguments:?} failed: {}",
+            "{} {arguments:?} failed:\n{}\n{}",
             program.display(),
+            String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         )
         .into())
