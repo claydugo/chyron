@@ -32,6 +32,7 @@ jobs:
             @opencode/plugin \
             @opentui/solid \
             solid-js
+          cp -R integrations "$tmp/integrations"
           cat <<EOF > "$tmp/tsconfig.json"
           {
             "compilerOptions": {
@@ -40,16 +41,12 @@ jobs:
               "module": "ESNext",
               "moduleResolution": "Bundler",
               "skipLibCheck": true,
-              "strict": false,
-              "typeRoots": ["$tmp/node_modules/@types"],
-              "paths": {
-                "*": ["$tmp/node_modules/*"]
-              }
+              "strict": false
             },
             "files": [
-              "$PWD/integrations/pi/chyron.ts",
-              "$PWD/integrations/opencode/chyron.ts",
-              "$PWD/integrations/opencode/tui.ts"
+              "$tmp/integrations/pi/chyron.ts",
+              "$tmp/integrations/opencode/chyron.ts",
+              "$tmp/integrations/opencode/tui.ts"
             ]
           }
           EOF
@@ -92,8 +89,16 @@ jobs:
     steps:
       - name: Open or update deduped upstream-breakage issue
         run: |
-          body=$(printf 'Scheduled upstream monitor failed.\n\n- `ts-integrations`: %s\n- `rust-beta`: %s\n- `advisories`: %s\n\nRun: %s\n' \
-            "$TS_RESULT" "$BETA_RESULT" "$ADV_RESULT" "$RUN_URL")
+          body=$(cat <<EOF
+          Scheduled upstream monitor failed.
+
+          - ts-integrations: $TS_RESULT
+          - rust-beta: $BETA_RESULT
+          - advisories: $ADV_RESULT
+
+          Run: $RUN_URL
+          EOF
+          )
           gh label create upstream-breakage --color B60205 --description "Detected by weekly upstream monitor" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --label upstream-breakage --state open --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
