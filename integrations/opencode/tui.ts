@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { Plugin } from "@opencode/plugin/tui";
-import { createElement, insert, setProp } from "@opentui/solid";
+import { createElement, insert, setProp, type JSX } from "@opentui/solid";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 
 const CHYRON_COMMAND = "__CHYRON_COMMAND__";
@@ -20,13 +20,7 @@ type StyledSegment = {
 	style: SpanStyle;
 };
 
-type ModelRecord = {
-	id?: string;
-	providerID?: string;
-	provider_id?: string;
-	name?: string;
-	limit?: { context?: number };
-};
+type TuiContext = Parameters<Parameters<typeof Plugin.define>[0]["setup"]>[0];
 
 type TokenUsage = {
 	input?: number;
@@ -36,37 +30,9 @@ type TokenUsage = {
 };
 
 type MessageRecord = {
-	role?: string;
+	type?: string;
 	tokens?: TokenUsage;
-	model?: { id?: string; providerID?: string; provider_id?: string };
-	modelID?: string;
-	providerID?: string;
-};
-
-type SlotProps = {
-	sessionID?: string;
-};
-
-type TuiContext = {
-	location?: { directory?: string; project?: { directory?: string } };
-	renderer?: { width?: number };
-	data?: {
-		location?: {
-			default?: () => { directory?: string; project?: { directory?: string } } | undefined;
-			model?: { list?: (location: unknown) => ModelRecord[] | undefined };
-			vcs?: { info?: (location: unknown) => { branch?: { current?: string } } | undefined };
-		};
-		session?: {
-			cost?: (sessionID: string) => number | undefined;
-			message?: { list?: (sessionID: string) => MessageRecord[] | undefined };
-		};
-	};
-	ui: {
-		model?: {
-			current?: () => { providerID?: string; modelID?: string; variant?: string } | undefined;
-		};
-		slot: (claim: { replace: string; render: (props: SlotProps) => unknown }) => () => void;
-	};
+	model?: { id?: string; providerID?: string };
 };
 
 const ANSI_16 = [
@@ -238,8 +204,8 @@ function latestUsage(messages: MessageRecord[]): {
 		if (total > 0) {
 			return {
 				tokens,
-				modelID: message.model?.id ?? message.modelID,
-				providerID: message.model?.providerID ?? message.model?.provider_id ?? message.providerID,
+				modelID: message.model?.id,
+				providerID: message.model?.providerID,
 			};
 		}
 	}
@@ -247,17 +213,19 @@ function latestUsage(messages: MessageRecord[]): {
 }
 
 function buildPayload(context: TuiContext, sessionID: string | undefined): string {
-	const location = context.location ?? context.data?.location?.default?.();
-	const selected = context.ui.model?.current?.();
-	const messages = sessionID ? (context.data?.session?.message?.list?.(sessionID) ?? []) : [];
+	const location = context.location ?? context.data.location.default();
+	const selected = context.ui.model.current();
+	const messages = sessionID
+		? (context.data.session.message.list(sessionID) as MessageRecord[])
+		: [];
 	const usage = latestUsage(messages);
 	const modelID = selected?.modelID ?? usage?.modelID ?? "";
 	const providerID = selected?.providerID ?? usage?.providerID ?? "";
-	const models = location ? (context.data?.location?.model?.list?.(location) ?? []) : [];
+	const models = context.data.location.model.list(location) ?? [];
 	const matchedModel = models.find(
 		(item) =>
-			item.id === modelID &&
-			(!providerID || item.providerID === providerID || item.provider_id === providerID),
+			(item.modelID === modelID || item.id === modelID) &&
+			(!providerID || item.providerID === providerID),
 	);
 	const contextSize = matchedModel?.limit?.context ?? 0;
 	const tokens = usage?.tokens;
@@ -269,8 +237,9 @@ function buildPayload(context: TuiContext, sessionID: string | undefined): strin
 			(tokens.cache?.write ?? 0)
 		: 0;
 	const usedPercentage = contextSize > 0 && usedTokens > 0 ? (usedTokens / contextSize) * 100 : undefined;
-	const costUsd = sessionID ? (context.data?.session?.cost?.(sessionID) ?? 0) : 0;
-	const branch = location ? context.data?.location?.vcs?.info?.(location)?.branch?.current : undefined;
+	const costUsd = sessionID ? context.data.session.cost(sessionID) : 0;
+	const branch = context.data.location.vcs.info(location)?.branch.current;
+	const directory = location?.directory ?? process.cwd();
 	const payload: Record<string, unknown> = {
 		model: {
 			id: modelID,
@@ -278,8 +247,8 @@ function buildPayload(context: TuiContext, sessionID: string | undefined): strin
 			provider: providerID || undefined,
 		},
 		workspace: {
-			current_dir: location?.directory ?? process.cwd(),
-			project_dir: location?.project?.directory ?? location?.directory ?? process.cwd(),
+			current_dir: directory,
+			project_dir: directory,
 			branch: branch || undefined,
 		},
 	};
@@ -331,10 +300,10 @@ function renderChyron(
 
 export default Plugin.define({
 	id: "chyron.tui",
-	setup(context: TuiContext) {
+	setup(context) {
 		return context.ui.slot({
 			replace: "prompt.footer",
-			render(slot: SlotProps) {
+			render(slot) {
 				const [lines, setLines] = createSignal<StyledSegment[][]>([]);
 				const [tick, setTick] = createSignal(0);
 				let lastKey = "";
@@ -381,7 +350,7 @@ export default Plugin.define({
 						return row;
 					}),
 				);
-				return container;
+				return container as unknown as JSX.Element;
 			},
 		});
 	},

@@ -15,20 +15,20 @@ export default Plugin.define({
 	setup(ctx) {
 		const controller = new AbortController();
 		const childSessions = new Set<string>();
-		const isChildSession = (properties: Record<string, unknown> | undefined) => {
-			if (!properties) {
+		const isChildSession = (data: Record<string, unknown> | undefined) => {
+			if (!data) {
 				return false;
 			}
-			const info = properties.info as Record<string, unknown> | undefined;
+			const info = data.info as Record<string, unknown> | undefined;
 			const sessionID =
-				typeof properties.sessionID === "string"
-					? properties.sessionID
+				typeof data.sessionID === "string"
+					? data.sessionID
 					: typeof info?.id === "string"
 						? info.id
 						: "";
 			const parentID =
-				typeof properties.parentID === "string"
-					? properties.parentID
+				typeof data.parentID === "string"
+					? data.parentID
 					: typeof info?.parentID === "string"
 						? info.parentID
 						: "";
@@ -41,19 +41,25 @@ export default Plugin.define({
 		void (async () => {
 			try {
 				for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
-					const kind = typeof event?.type === "string" ? event.type : "";
-					const properties = event?.properties as Record<string, unknown> | undefined;
-					if (isChildSession(properties)) {
+					const data =
+						"data" in event && event.data && typeof event.data === "object"
+							? (event.data as Record<string, unknown>)
+							: undefined;
+					if (isChildSession(data)) {
 						continue;
 					}
-					if (kind === "session.idle") {
+					if (event.type === "session.idle") {
 						setTmuxState("done");
-					} else if (kind === "permission.asked" || kind === "question.asked") {
+					} else if (event.type === "permission.asked" || event.type === "form.created") {
 						setTmuxState("blocked");
-					} else if (kind === "permission.replied" || kind === "question.replied") {
+					} else if (
+						event.type === "permission.replied" ||
+						event.type === "form.replied" ||
+						event.type === "form.cancelled"
+					) {
 						setTmuxState("working");
-					} else if (kind === "session.status") {
-						const status = (properties?.status as { type?: string } | undefined)?.type;
+					} else if (event.type === "session.status") {
+						const status = event.data.status.type;
 						if (status === "idle") {
 							setTmuxState("done");
 						} else if (status === "busy" || status === "retry") {

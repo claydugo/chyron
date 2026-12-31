@@ -37,7 +37,21 @@ fn invoke(
     for (key, value) in environment {
         command.env(key, value);
     }
-    let mut child = command.spawn()?;
+    let mut child = {
+        let mut attempts = 0;
+        loop {
+            match command.spawn() {
+                Ok(child) => break child,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 10 =>
+                {
+                    attempts += 1;
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+    };
     if let Err(error) = child
         .stdin
         .take()

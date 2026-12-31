@@ -138,18 +138,28 @@ fn execute(
 fn collect(child: &mut Child, receiver: &Receiver<Vec<u8>>, deadline: Instant) -> Option<Vec<u8>> {
     let mut output = Vec::new();
     let pause = Duration::from_millis(5);
-    while Instant::now() < deadline {
-        match receiver.recv_timeout(pause) {
+    let mut drain_until: Option<Instant> = None;
+    loop {
+        let limit = drain_until.map_or(deadline, |settle| settle.min(deadline));
+        let Some(remaining) = limit.checked_duration_since(Instant::now()) else {
+            while let Ok(chunk) = receiver.try_recv() {
+                output.extend(chunk);
+            }
+            return drain_until.map(|_| output);
+        };
+        match receiver.recv_timeout(remaining.min(pause)) {
             Ok(chunk) => output.extend(chunk),
-            Err(reason) => {
-                if matches!(child.try_wait(), Ok(Some(_))) {
+            Err(RecvTimeoutError::Disconnected) => {
+                if drain_until.is_some() || matches!(child.try_wait(), Ok(Some(_))) {
                     return Some(output);
                 }
-                if reason == RecvTimeoutError::Disconnected {
-                    std::thread::sleep(Duration::from_millis(1));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                if drain_until.is_none() && matches!(child.try_wait(), Ok(Some(_))) {
+                    drain_until = Some(Instant::now() + Duration::from_millis(50));
                 }
             }
         }
     }
-    None
 }

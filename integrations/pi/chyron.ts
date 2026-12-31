@@ -198,11 +198,6 @@ export default function (pi: ExtensionAPI) {
 		attachFooter(ctx);
 	});
 
-	pi.on("session_switch", (_event, ctx) => {
-		startedAt = Date.now();
-		attachFooter(ctx);
-	});
-
 	pi.on("agent_start", () => {
 		setTmuxState("working");
 	});
