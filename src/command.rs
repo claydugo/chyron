@@ -98,14 +98,34 @@ pub fn shell() -> Option<PathBuf> {
     if !cfg!(windows) {
         return Some(PathBuf::from("sh"));
     }
+    if let Some(bash) = std::env::var_os("CLAUDE_CODE_GIT_BASH_PATH")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_file())
+    {
+        let sibling = bash.with_file_name("sh.exe");
+        return Some(if sibling.is_file() { sibling } else { bash });
+    }
     std::env::split_paths(&std::env::var_os("PATH")?).find_map(|directory| {
         let direct = directory.join("sh.exe");
-        let bundled = directory.with_file_name("bin").join("sh.exe");
         if direct.is_file() {
-            Some(direct)
-        } else {
-            (directory.join("git.exe").is_file() && bundled.is_file()).then_some(bundled)
+            return Some(direct);
         }
+        if !directory.join("git.exe").is_file() {
+            return None;
+        }
+        [
+            directory.with_file_name("bin").join("sh.exe"),
+            directory.with_file_name("usr").join("bin").join("sh.exe"),
+            directory
+                .with_file_name("apps")
+                .join("git")
+                .join("current")
+                .join("bin")
+                .join("sh.exe"),
+        ]
+        .into_iter()
+        .find(|candidate| candidate.is_file())
     })
 }
 
@@ -147,7 +167,9 @@ fn execute(
         return Some(String::from_utf8_lossy(&output).trim_end().to_owned());
     }
     #[cfg(windows)]
-    job.terminate();
+    if let Some(job) = &job {
+        job.terminate();
+    }
     #[cfg(unix)]
     let _ = Command::new("pkill")
         .args(["-KILL", "-g", &child.id().to_string()])

@@ -18,8 +18,10 @@ pub fn keep_standard_handles_private() {
         std::io::stdout().as_raw_handle(),
         std::io::stderr().as_raw_handle(),
     ] {
-        unsafe {
-            SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+        if !handle.is_null() {
+            unsafe {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
         }
     }
 }
@@ -27,11 +29,17 @@ pub fn keep_standard_handles_private() {
 pub struct Job(HANDLE);
 
 impl Job {
-    pub fn containing(child: &Child) -> Self {
+    pub fn containing(child: &Child) -> Option<Self> {
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            AssignProcessToJobObject(job, child.as_raw_handle());
-            Self(job)
+            if job.is_null() {
+                return None;
+            }
+            if AssignProcessToJobObject(job, child.as_raw_handle()) == 0 {
+                CloseHandle(job);
+                return None;
+            }
+            Some(Self(job))
         }
     }
 

@@ -76,9 +76,10 @@ impl Target {
             Self::Pi => config::base_directory("PI_CODING_AGENT_DIR", ".pi/agent"),
             Self::Codex => config::base_directory("CODEX_HOME", ".codex"),
             Self::Gemini => config::base_directory("GEMINI_CLI_HOME", ".gemini"),
-            Self::Hermes if cfg!(windows) => {
-                config::base_directory("HERMES_HOME", "AppData/Local/hermes")
-            }
+            Self::Hermes if cfg!(windows) => match std::env::var_os("HERMES_HOME") {
+                Some(directory) if !directory.is_empty() => PathBuf::from(directory),
+                _ => config::base_directory("LOCALAPPDATA", "AppData/Local").join("hermes"),
+            },
             Self::Hermes => config::base_directory("HERMES_HOME", ".hermes"),
             Self::Opencode => config::base_directory("XDG_CONFIG_HOME", ".config").join("opencode"),
             Self::Grok => config::base_directory("GROK_HOME", ".grok"),
@@ -208,7 +209,15 @@ fn replace(path: &Path, content: &str) -> std::io::Result<()> {
         file.set_permissions(metadata.permissions())?;
     }
     file.write_all(content.as_bytes())?;
+    drop(file);
     std::fs::rename(&partial, path)
+}
+
+fn strip_verbatim(path: &str) -> String {
+    path.strip_prefix(r"\\?\UNC\").map_or_else(
+        || path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),
+        |unc| format!(r"\\{unc}"),
+    )
 }
 
 fn write_with_backup(path: &Path, content: &str) -> Result<String, String> {
@@ -222,7 +231,7 @@ fn write_with_backup(path: &Path, content: &str) -> Result<String, String> {
         let _ = writeln!(
             message,
             "Saved the old settings to {}.",
-            backup.display().to_string().trim_start_matches(r"\\?\")
+            strip_verbatim(&backup.display().to_string())
         );
     }
     replace(&path, content).map_err(describe)?;
@@ -234,7 +243,7 @@ fn executable() -> Result<String, String> {
         .map(|path| {
             let path = path.display().to_string();
             if cfg!(windows) {
-                path.replace('\\', "/")
+                strip_verbatim(&path).replace('\\', "/")
             } else {
                 path
             }
@@ -242,31 +251,63 @@ fn executable() -> Result<String, String> {
         .map_err(|error| format!("cannot find the chyron executable: {error}"))
 }
 
-fn shell_quote(path: &str) -> String {
-    if path
-        .chars()
-        .all(|character| character.is_alphanumeric() || "/._-+:".contains(character))
-    {
-        path.to_owned()
-    } else if cfg!(windows) {
-        format!("\"{path}\"")
-    } else {
-        format!("'{}'", path.replace('\'', r"'\''"))
+#[derive(Clone, Copy)]
+enum ShellStyle {
+    Posix,
+    PowerShell,
+    Cmd,
+}
+
+fn quote_for_shell(path: &str, style: ShellStyle) -> String {
+    match style {
+        ShellStyle::Posix => {
+            if path
+                .chars()
+                .all(|character| character.is_alphanumeric() || "/._-+:".contains(character))
+            {
+                path.to_owned()
+            } else {
+                format!("'{}'", path.replace('\'', r"'\''"))
+            }
+        }
+        ShellStyle::PowerShell => {
+            if path
+                .chars()
+                .all(|character| character.is_alphanumeric() || "/._-:".contains(character))
+            {
+                path.to_owned()
+            } else {
+                format!("& '{}'", path.replace('\'', "''"))
+            }
+        }
+        ShellStyle::Cmd => {
+            let native = path.replace('/', r"\");
+            if native
+                .chars()
+                .all(|character| character.is_alphanumeric() || r"\._-:".contains(character))
+            {
+                native
+            } else {
+                format!("\"{native}\"")
+            }
+        }
+    }
+}
+
+fn shell_style(target: Target) -> ShellStyle {
+    if !cfg!(windows) {
+        return ShellStyle::Posix;
+    }
+    match target {
+        Target::Codex | Target::Gemini => ShellStyle::PowerShell,
+        Target::Claude if command::shell().is_none() => ShellStyle::PowerShell,
+        Target::Claude => ShellStyle::Posix,
+        _ => ShellStyle::Cmd,
     }
 }
 
 fn status_command(target: Target) -> Result<String, String> {
-    let command = shell_quote(&executable()?);
-    let powershell = match target {
-        Target::Codex | Target::Gemini => true,
-        Target::Claude => command::shell().is_none(),
-        _ => false,
-    };
-    Ok(if cfg!(windows) && powershell && command.starts_with('"') {
-        format!("& {command}")
-    } else {
-        command
-    })
+    Ok(quote_for_shell(&executable()?, shell_style(target)))
 }
 
 fn parse_json(path: &Path, text: Option<&str>) -> Result<Value, String> {
@@ -329,10 +370,14 @@ fn runs_chyron(settings: &Value) -> bool {
     settings["statusLine"]["command"]
         .as_str()
         .is_some_and(|command| {
-            executable().is_ok_and(|executable| command_binary(command) == executable)
-                || Path::new(&command_binary(command))
-                    .file_name()
-                    .is_some_and(|name| name == "chyron" || name == "chyron.exe")
+            let binary = command_binary(command);
+            executable().is_ok_and(|executable| {
+                binary == executable
+                    || (cfg!(windows)
+                        && binary.replace('\\', "/").eq_ignore_ascii_case(&executable))
+            }) || Path::new(&binary.replace('\\', "/"))
+                .file_name()
+                .is_some_and(|name| name == "chyron" || name.eq_ignore_ascii_case("chyron.exe"))
         })
 }
 
@@ -406,12 +451,25 @@ fn opencode_tmux_path() -> PathBuf {
         .join("plugins/chyron-tmux/tui.ts")
 }
 
+fn remove_legacy_opencode_tmux() -> Result<bool, String> {
+    let legacy = Target::Opencode.directory().join("plugins/chyron/index.ts");
+    if !read(&legacy)?.is_some_and(|text| text.contains("const CHYRON_COMMAND = ")) {
+        return Ok(false);
+    }
+    std::fs::remove_file(&legacy).map_err(|error| format!("{}: {error}", legacy.display()))?;
+    if let Some(parent) = legacy.parent() {
+        let _ = std::fs::remove_dir(parent);
+    }
+    Ok(true)
+}
+
 fn install_opencode_tmux() -> Result<String, String> {
     let path = opencode_tmux_path();
     let command = serde_json::to_string(&executable()?)
         .map_err(|error| format!("cannot encode the executable path: {error}"))?;
     let content = OPENCODE_PLUGIN.replace("\"__CHYRON_COMMAND__\"", &command);
-    if read(&path)?.as_deref() == Some(content.as_str()) {
+    let removed_legacy = remove_legacy_opencode_tmux()?;
+    if !removed_legacy && read(&path)?.as_deref() == Some(content.as_str()) {
         return Ok("OpenCode tmux hooks are already installed.\n".to_owned());
     }
     let message = write_with_backup(&path, &content)?;
@@ -423,16 +481,20 @@ fn install_opencode_tmux() -> Result<String, String> {
 
 fn uninstall_opencode_tmux(explicit: bool) -> Result<String, String> {
     let path = opencode_tmux_path();
-    if !read(&path)?.is_some_and(|text| text.contains("const CHYRON_COMMAND = ")) {
+    let has_current = read(&path)?.is_some_and(|text| text.contains("const CHYRON_COMMAND = "));
+    if has_current {
+        std::fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+    }
+    let removed_legacy = remove_legacy_opencode_tmux()?;
+    if !has_current && !removed_legacy {
         return Ok(if explicit {
             "OpenCode has no chyron tmux hooks.\n".to_owned()
         } else {
             String::new()
         });
-    }
-    std::fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::remove_dir(parent);
     }
     Ok(format!(
         "OpenCode tmux hooks removed ({}).\n",
@@ -1040,9 +1102,6 @@ pub fn select(path: &Path, theme: Option<&str>, colors: Option<&str>) -> Result<
 
 fn command_binary(command: &str) -> String {
     let trimmed = command.trim_start_matches(['&', ' ']);
-    if Path::new(trimmed).is_file() {
-        return trimmed.to_owned();
-    }
     if let Some((quoted, _)) = trimmed
         .strip_prefix('"')
         .and_then(|rest| rest.split_once('"'))
@@ -1057,11 +1116,17 @@ fn command_binary(command: &str) -> String {
             if let Some(continued) = after.strip_prefix(r"\''") {
                 parsed.push('\'');
                 remaining = continued;
+            } else if let Some(continued) = after.strip_prefix('\'') {
+                parsed.push('\'');
+                remaining = continued;
             } else {
                 return parsed;
             }
         }
         return parsed;
+    }
+    if Path::new(trimmed).is_file() {
+        return trimmed.to_owned();
     }
     trimmed
         .split_whitespace()
@@ -1071,7 +1136,7 @@ fn command_binary(command: &str) -> String {
 }
 
 fn missing_binary(binary: &str) -> bool {
-    binary.contains('/') && !Path::new(binary).is_file()
+    binary.contains(['/', '\\']) && !Path::new(binary).is_file()
 }
 
 fn pi_binary(text: &str) -> Option<String> {
@@ -1198,7 +1263,11 @@ fn check_nested_tmux_client(name: &str, path: &Path) -> (bool, String) {
             format!("  -  {name:<12} no tmux hooks in {}", path.display()),
         );
     };
-    let binary = command_binary(command);
+    let binary = if cfg!(windows) && !command.starts_with(['"', '\'', '&']) {
+        command.trim().to_owned()
+    } else {
+        command_binary(command)
+    };
     if missing_binary(&binary) {
         (
             false,
@@ -1313,17 +1382,18 @@ fn check_codex_client() -> (bool, String) {
 }
 
 fn check_grok_client() -> (bool, String) {
+    let name = "grok";
     let path = Target::Grok.file();
     let Ok(text) = std::fs::read_to_string(&path) else {
         return (
             true,
-            format!("  -  {:<12} not configured ({})", "grok", path.display()),
+            format!("  -  {name:<12} not configured ({})", path.display()),
         );
     };
     let Ok(parsed) = toml::from_str::<toml::Table>(&text) else {
         return (
             false,
-            format!("  ✗  {:<12} invalid TOML in {}", "grok", path.display()),
+            format!("  ✗  {name:<12} invalid TOML in {}", path.display()),
         );
     };
     let Some(status) = parsed
@@ -1334,11 +1404,7 @@ fn check_grok_client() -> (bool, String) {
     else {
         return (
             true,
-            format!(
-                "  -  {:<12} no ui.status_line in {}",
-                "grok",
-                path.display()
-            ),
+            format!("  -  {name:<12} no ui.status_line in {}", path.display()),
         );
     };
     let command = status
@@ -1348,29 +1414,31 @@ fn check_grok_client() -> (bool, String) {
     if !command.contains("chyron") {
         return (
             true,
-            format!("  -  {:<12} uses another status_line ({command})", "grok"),
+            format!("  -  {name:<12} uses another status_line ({command})"),
         );
     }
-    let binary = command_binary(command);
+    let binary = if cfg!(windows) && !command.starts_with(['"', '\'', '&']) {
+        command.trim().to_owned()
+    } else {
+        command_binary(command)
+    };
     if missing_binary(&binary) {
         (
             false,
             format!(
-                "  ✗  {:<12} missing binary ({binary}); run chyron install --target grok",
-                "grok"
+                "  ✗  {name:<12} missing binary ({binary}); run chyron install --target {name}"
             ),
         )
     } else if status.get("type").and_then(toml::Value::as_str) != Some("command") {
         (
             false,
             format!(
-                "  ✗  {:<12} ui.status_line.type is not \"command\" in {}",
-                "grok",
+                "  ✗  {name:<12} ui.status_line.type is not \"command\" in {}",
                 path.display()
             ),
         )
     } else {
-        (true, format!("  ✓  {:<12} {command}", "grok"))
+        (true, format!("  ✓  {name:<12} {command}"))
     }
 }
 
@@ -1411,7 +1479,11 @@ fn check_antigravity_tmux_hooks() -> (bool, String) {
             ),
         );
     };
-    let binary = command_binary(command);
+    let binary = if cfg!(windows) && !command.starts_with(['"', '\'', '&']) {
+        command.trim().to_owned()
+    } else {
+        command_binary(command)
+    };
     if missing_binary(&binary) {
         (
             false,
@@ -1560,4 +1632,46 @@ pub fn doctor(source: Source) -> (bool, String) {
         }
     }
     (healthy, format!("{}\n", lines.join("\n")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_quoting_verbatim_paths_and_binary_parsing() {
+        assert_eq!(
+            [
+                quote_for_shell("C:/Users/clay/chyron.exe", ShellStyle::Cmd),
+                quote_for_shell("C:/Users/my name/chyron.exe", ShellStyle::Cmd),
+                quote_for_shell("C:/Users/clay/chyron.exe", ShellStyle::PowerShell),
+                quote_for_shell("C:/Users/O'Brien $1/chyron.exe", ShellStyle::PowerShell),
+                quote_for_shell("C:/Users/my $name/chyron.exe", ShellStyle::Posix),
+                strip_verbatim(r"\\?\C:\Users\clay\chyron.exe"),
+                strip_verbatim(r"\\?\UNC\server\share\chyron.exe"),
+                command_binary("& 'C:/Users/O''Brien/chyron.exe' tmux-state"),
+                command_binary(r#""C:\Users\my name\chyron.exe" tmux-state"#),
+            ],
+            [
+                r"C:\Users\clay\chyron.exe",
+                r#""C:\Users\my name\chyron.exe""#,
+                "C:/Users/clay/chyron.exe",
+                "& 'C:/Users/O''Brien $1/chyron.exe'",
+                "'C:/Users/my $name/chyron.exe'",
+                r"C:\Users\clay\chyron.exe",
+                r"\\server\share\chyron.exe",
+                "C:/Users/O'Brien/chyron.exe",
+                r"C:\Users\my name\chyron.exe",
+            ],
+            "shell quoting, verbatim stripping, and binary extraction must handle all shell styles"
+        );
+        assert!(
+            missing_binary(r"C:\nonexistent\chyron.exe")
+                && !missing_binary("chyron")
+                && runs_chyron(&json!({
+                    "statusLine": { "command": r"C:\Users\clay\CHYRON.EXE" }
+                })),
+            "missing_binary and runs_chyron must handle Windows paths and casing"
+        );
+    }
 }

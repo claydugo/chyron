@@ -18,6 +18,54 @@ fn scratch(name: &str) -> std::io::Result<PathBuf> {
     Ok(home)
 }
 
+#[cfg(windows)]
+fn windows_git_shell() -> PathBuf {
+    std::env::var_os("PATH")
+        .and_then(|path| {
+            std::env::split_paths(&path).find_map(|directory| {
+                let direct = directory.join("sh.exe");
+                if direct.is_file() {
+                    return Some(direct);
+                }
+                if !directory.join("git.exe").is_file() {
+                    return None;
+                }
+                [
+                    directory.with_file_name("bin").join("sh.exe"),
+                    directory.with_file_name("usr").join("bin").join("sh.exe"),
+                    directory
+                        .with_file_name("apps")
+                        .join("git")
+                        .join("current")
+                        .join("bin")
+                        .join("sh.exe"),
+                ]
+                .into_iter()
+                .find(|candidate| candidate.is_file())
+            })
+        })
+        .unwrap_or_else(|| PathBuf::from("C:/Program Files/Git/bin/sh.exe"))
+}
+
+#[cfg(windows)]
+fn default_path() -> std::ffi::OsString {
+    if Path::new(r"C:\Program Files\Git\cmd\git.exe").is_file() {
+        return std::ffi::OsString::from(r"C:\Program Files\Git\cmd;C:\Windows\System32");
+    }
+    let shell = windows_git_shell();
+    let entries = shell
+        .parent()
+        .into_iter()
+        .chain([Path::new(r"C:\Windows\System32")]);
+    std::env::join_paths(entries)
+        .unwrap_or_else(|_| std::ffi::OsString::from(r"C:\Windows\System32"))
+}
+
+#[cfg(not(windows))]
+fn default_path() -> &'static str {
+    "/usr/bin:/bin"
+}
+
 fn invoke(
     program: &Path,
     arguments: &[&str],
@@ -30,14 +78,7 @@ fn invoke(
         .args(arguments)
         .env_clear()
         .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, home)
-        .env(
-            "PATH",
-            if cfg!(windows) {
-                r"C:\Program Files\Git\cmd;C:\Windows\System32"
-            } else {
-                "/usr/bin:/bin"
-            },
-        )
+        .env("PATH", default_path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -159,14 +200,14 @@ fn install_doctor_set_and_uninstall_round_trip() -> Result<(), Box<dyn Error>> {
     let command = installed["statusLine"]["command"]
         .as_str()
         .ok_or("no command")?;
+    #[cfg(windows)]
+    let shell_path = windows_git_shell();
+    #[cfg(not(windows))]
+    let shell_path = PathBuf::from("/bin/sh");
     assert_eq!(
         (
             run(
-                Path::new(if cfg!(windows) {
-                    "C:/Program Files/Git/bin/sh.exe"
-                } else {
-                    "/bin/sh"
-                }),
+                &shell_path,
                 &["-c", command],
                 &home,
                 "{\"model\":{\"display_name\":\"Opus\"}}"
@@ -205,66 +246,72 @@ fn install_doctor_set_and_uninstall_round_trip() -> Result<(), Box<dyn Error>> {
 #[expect(clippy::too_many_lines, reason = "One scenario covers the full flow")]
 fn installed_commands_run_in_each_windows_shell() -> Result<(), Box<dyn Error>> {
     use std::os::windows::process::CommandExt;
-    let home = scratch("windows shells")?;
-    let binary = home.join("chyron.exe");
-    std::fs::copy(env!("CARGO_BIN_EXE_chyron"), &binary)?;
-    for directory in [".claude", ".codex", ".gemini/antigravity-cli", ".grok"] {
-        std::fs::create_dir_all(home.join(directory))?;
-    }
-    std::fs::write(home.join(".gemini/settings.json"), "{}\n")?;
-    let without_git = [("PATH", r"C:\Windows\System32")];
-    invoke(&binary, &["install", "--tmux"], &home, &without_git, "")?;
-    let grok: toml::Table =
-        toml::from_str(&std::fs::read_to_string(home.join(".grok/config.toml"))?)?;
-    assert_eq!(
-        grok["ui"]["status_line"]["command"].as_str(),
-        Some(binary.display().to_string().replace('\\', "/").as_str()),
-        "Grok Build must get a bare path"
-    );
-    let doctor = run(&binary, &["doctor"], &home, "")?;
-    assert!(
-        doctor.contains("✓  grok ") && doctor.contains("✓  gemini"),
-        "doctor must accept each installed form: {doctor}"
-    );
-    let nested = "/hooks/Stop/0/hooks/0/command";
-    for (file, pointer, shell) in [
-        (".claude/settings.json", nested, "powershell.exe"),
-        (".codex/hooks.json", nested, "powershell.exe"),
-        (
-            ".gemini/settings.json",
-            "/hooks/AfterAgent/0/hooks/0/command",
-            "powershell.exe",
-        ),
-        (
-            ".gemini/config/hooks.json",
-            "/chyron-tmux-state/Stop/0/command",
-            "cmd.exe",
-        ),
+    for folder in [
+        format!("chyron windows shells {}", std::process::id()),
+        format!("chyron-windows-shells-{}", std::process::id()),
     ] {
-        let settings: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(home.join(file))?)?;
-        let command = settings
-            .pointer(pointer)
-            .and_then(serde_json::Value::as_str)
-            .ok_or("no command")?;
-        let line = if shell == "cmd.exe" {
-            format!("/C \"{command}\"")
-        } else {
-            format!("-NoProfile -Command \"{}\"", command.replace('"', "\\\""))
-        };
-        let output = Command::new(shell)
-            .raw_arg(line)
-            .env_remove("TMUX_PANE")
-            .stdin(Stdio::null())
-            .output()?;
+        let home = std::env::temp_dir().join(folder);
+        let _ = std::fs::remove_dir_all(&home);
+        let binary = home.join("chyron.exe");
+        for directory in [".claude", ".codex", ".gemini/antigravity-cli", ".grok"] {
+            std::fs::create_dir_all(home.join(directory))?;
+        }
+        std::fs::copy(env!("CARGO_BIN_EXE_chyron"), &binary)?;
+        std::fs::write(home.join(".gemini/settings.json"), "{}\n")?;
+        let without_git = [("PATH", r"C:\Windows\System32")];
+        invoke(&binary, &["install", "--tmux"], &home, &without_git, "")?;
+        let grok: toml::Table =
+            toml::from_str(&std::fs::read_to_string(home.join(".grok/config.toml"))?)?;
         assert_eq!(
-            String::from_utf8_lossy(&output.stdout).trim(),
-            "{}",
-            "{shell} must run {command}: {}",
-            String::from_utf8_lossy(&output.stderr)
+            grok["ui"]["status_line"]["command"].as_str(),
+            Some(binary.display().to_string().replace('\\', "/").as_str()),
+            "Grok Build must get a bare path"
         );
+        let doctor = run(&binary, &["doctor"], &home, "")?;
+        assert!(
+            doctor.contains("✓  grok ") && doctor.contains("✓  gemini"),
+            "doctor must accept each installed form: {doctor}"
+        );
+        let nested = "/hooks/Stop/0/hooks/0/command";
+        for (file, pointer, shell) in [
+            (".claude/settings.json", nested, "powershell.exe"),
+            (".codex/hooks.json", nested, "powershell.exe"),
+            (
+                ".gemini/settings.json",
+                "/hooks/AfterAgent/0/hooks/0/command",
+                "powershell.exe",
+            ),
+            (
+                ".gemini/config/hooks.json",
+                "/chyron-tmux-state/Stop/0/command",
+                "cmd.exe",
+            ),
+        ] {
+            let settings: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(home.join(file))?)?;
+            let command = settings
+                .pointer(pointer)
+                .and_then(serde_json::Value::as_str)
+                .ok_or("no command")?;
+            let line = if shell == "cmd.exe" {
+                format!("/C \"{command}\"")
+            } else {
+                format!("-NoProfile -Command \"{}\"", command.replace('"', "\\\""))
+            };
+            let output = Command::new(shell)
+                .raw_arg(line)
+                .env_remove("TMUX_PANE")
+                .stdin(Stdio::null())
+                .output()?;
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout).trim(),
+                "{}",
+                "{shell} must run {command}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        std::fs::remove_dir_all(&home)?;
     }
-    std::fs::remove_dir_all(&home)?;
     Ok(())
 }
 
@@ -620,7 +667,11 @@ fn install_and_uninstall_tmux_hooks_preserve_user_hooks() -> Result<(), Box<dyn 
         std::fs::create_dir_all(path.parent().ok_or("no parent")?)?;
         std::fs::write(&path, content)?;
     }
-    std::fs::create_dir_all(home.join(".config/opencode"))?;
+    std::fs::create_dir_all(home.join(".config/opencode/plugins/chyron"))?;
+    std::fs::write(
+        home.join(".config/opencode/plugins/chyron/index.ts"),
+        "const CHYRON_COMMAND = \"chyron\";\n",
+    )?;
     std::fs::create_dir_all(home.join(".grok"))?;
 
     let installed = run(binary, &["install", "--tmux"], &home, "")?;
@@ -639,8 +690,12 @@ fn install_and_uninstall_tmux_hooks_preserve_user_hooks() -> Result<(), Box<dyn 
         );
     }
     assert!(
-        again.contains("already installed") && again.contains("OpenCode already runs chyron"),
-        "re-install must be idempotent: {again}"
+        again.contains("already installed")
+            && again.contains("OpenCode already runs chyron")
+            && !home
+                .join(".config/opencode/plugins/chyron/index.ts")
+                .exists(),
+        "re-install must be idempotent and remove legacy OpenCode tmux plugin: {again}"
     );
 
     run(binary, &["uninstall", "--tmux"], &home, "")?;

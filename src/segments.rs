@@ -532,16 +532,39 @@ fn vim(variables: &mut Variables, snapshot: &Snapshot) {
     put(variables, "mode", mode.clone());
 }
 
-fn abbreviate_home(current: &str, home: &str) -> String {
-    let home = home.trim_end_matches(std::path::is_separator);
+fn abbreviate_home_for(current: &str, home: &str, windows: bool) -> String {
+    let is_separator = |character: char| character == '/' || (windows && character == '\\');
+    let home = home.trim_end_matches(is_separator);
     if home.is_empty() {
         return current.to_owned();
     }
-    match current.strip_prefix(home) {
-        Some("") => "~".to_owned(),
-        Some(rest) if rest.starts_with(std::path::is_separator) => format!("~{rest}"),
-        _ => current.to_owned(),
+    let mut current_chars = current.chars();
+    for expected in home.chars() {
+        let Some(actual) = current_chars.next() else {
+            return current.to_owned();
+        };
+        let matches = if windows {
+            (is_separator(expected) && is_separator(actual))
+                || expected.eq_ignore_ascii_case(&actual)
+        } else {
+            actual == expected
+        };
+        if !matches {
+            return current.to_owned();
+        }
     }
+    let rest = current_chars.as_str();
+    if rest.is_empty() {
+        "~".to_owned()
+    } else if rest.starts_with(is_separator) {
+        format!("~{rest}")
+    } else {
+        current.to_owned()
+    }
+}
+
+fn abbreviate_home(current: &str, home: &str) -> String {
+    abbreviate_home_for(current, home, cfg!(windows))
 }
 
 fn directory(variables: &mut Variables, snapshot: &Snapshot) {
@@ -988,24 +1011,45 @@ mod tests {
     use crate::snapshot::quota_bucket;
     use serde_json::json;
 
+    const HOME_CASES: [(&str, &str, bool, &str); 7] = [
+        (
+            "/home/clayton/project",
+            "/home/clay",
+            false,
+            "/home/clayton/project",
+        ),
+        ("/home/clay/project", "/home/clay/", false, "~/project"),
+        (
+            r"C:\Users\clay\project",
+            r"C:\Users\clay",
+            true,
+            r"~\project",
+        ),
+        ("C:/Users/clay/project", r"C:\Users\clay", true, "~/project"),
+        (
+            r"c:\users\clay\project",
+            r"C:\Users\clay\",
+            true,
+            r"~\project",
+        ),
+        ("c:/Users/clay", r"C:\Users\clay", true, "~"),
+        (
+            r"C:\Users\clayton\project",
+            r"C:\Users\clay",
+            true,
+            r"C:\Users\clayton\project",
+        ),
+    ];
+
     #[test]
     fn segment_edge_cases() {
-        assert_eq!(
-            abbreviate_home("/home/clayton/project", "/home/clay"),
-            "/home/clayton/project",
-            "home prefix must respect path boundaries"
-        );
-        assert_eq!(
-            abbreviate_home("/home/clay/project", "/home/clay/"),
-            "~/project",
-            "trailing slash on HOME must still abbreviate"
-        );
-        #[cfg(windows)]
-        assert_eq!(
-            abbreviate_home(r"C:\Users\clay\project", r"C:\Users\clay"),
-            r"~\project",
-            "backslash paths must abbreviate"
-        );
+        for (current, home, windows, expected) in HOME_CASES {
+            assert_eq!(
+                abbreviate_home_for(current, home, windows),
+                expected,
+                "abbreviate_home_for({current}, {home}, {windows}) must respect separators, case, and boundaries"
+            );
+        }
         let payload = json!({
             "model": { "id": "gemini-4-neon-high" },
             "quota": {
