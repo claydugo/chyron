@@ -21,11 +21,12 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
+          toolchain: stable
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo package --locked --allow-dirty
@@ -41,28 +42,41 @@ jobs:
           - { os: macos-latest, toolchain: stable }
           - { os: ubuntu-latest, toolchain: "1.88" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ matrix.toolchain }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --locked
 
   assets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: cargo build --locked
-      - name: Verify schema, registrations, scripts, and relative doc links
+      - name: Lint GitHub workflows with actionlint
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          archive="$tmp/actionlint.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            -o "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$tmp" actionlint
+          "$tmp/actionlint"
+      - name: Verify schema, registrations, scripts, binstall contract, and relative doc links
         run: |
           target/debug/chyron schema | node -e "JSON.parse(require('fs').readFileSync(0, 'utf8'))"
-          diff -u <(ls themes | sed 's/\.toml$//' | sort) <(target/debug/chyron themes | sort)
-          diff -u <(ls colors | sed 's/\.toml$//' | sort) <(target/debug/chyron colors | sort)
+          diff -u <(printf '%s\n' themes/*.toml | sed 's|^themes/||; s|\.toml$||' | sort) <(target/debug/chyron themes | sort)
+          diff -u <(printf '%s\n' colors/*.toml | sed 's|^colors/||; s|\.toml$||' | sort) <(target/debug/chyron colors | sort)
           sh -n install.sh
           shellcheck install.sh
           node --check scripts/render-themes.mjs
@@ -71,6 +85,14 @@ jobs:
           node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/opencode/tui.ts", "utf8"))); })' | node --input-type=module --check
           node -e '
             const fs = require("node:fs"), path = require("node:path");
+            const cargo = fs.readFileSync("Cargo.toml", "utf8");
+            const release = fs.readFileSync(".github/workflows/release.yml", "utf8");
+            if (!cargo.includes("chyron-{ target }-v{ version }.tar.gz")) {
+              throw new Error("Cargo.toml binstall pkg-url does not match expected archive pattern");
+            }
+            if (!release.includes("archive=\"chyron-$TARGET-$TAG.tar.gz\"")) {
+              throw new Error("release.yml archive naming does not match Cargo.toml binstall pkg-url");
+            }
             const files = ["README.md", "CONTRIBUTING.md", "docs/customize.md", "docs/reference.md", "docs/tmux.md", ".agents/skills/customize-chyron/SKILL.md", ".agents/skills/contribute-chyron/SKILL.md"];
             let failed = 0;
             for (const file of files) {
@@ -87,6 +109,33 @@ jobs:
             }
             if (failed) process.exit(1);
           '
+      - name: Test install.sh end to end
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/dist" "$tmp/bin"
+          archive="chyron-x86_64-unknown-linux-musl-v0.0.0-test.tar.gz"
+          tar -czf "$tmp/dist/$archive" README.md LICENSE -C target/debug chyron
+          (cd "$tmp/dist" && sha256sum "$archive" > "$archive.sha256")
+          CHYRON_DOWNLOAD_BASE="file://$tmp/dist" \
+            CHYRON_INSTALL_DIR="$tmp/bin" \
+            CHYRON_VERSION="0.0.0-test" \
+            sh install.sh
+          "$tmp/bin/chyron" --version
+          output=$(printf '{"model":{"display_name":"Opus"}}' | "$tmp/bin/chyron")
+          case "$output" in
+            *Opus*) ;;
+            *) echo "unexpected render output: $output" >&2; exit 1 ;;
+          esac
+          echo "0000000000000000000000000000000000000000000000000000000000000000  $archive" > "$tmp/dist/$archive.sha256"
+          if CHYRON_DOWNLOAD_BASE="file://$tmp/dist" \
+            CHYRON_INSTALL_DIR="$tmp/bad-bin" \
+            CHYRON_VERSION="0.0.0-test" \
+            sh install.sh; then
+            echo "install.sh unexpectedly accepted a bad checksum" >&2
+            exit 1
+          fi
+          [ ! -e "$tmp/bad-bin/chyron" ]
       - name: Verify theme and color screenshots are up to date
         run: |
           CHYRON_BINARY=target/debug/chyron node scripts/render-themes.mjs
@@ -96,7 +145,7 @@ jobs:
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check advisories licenses bans sources
