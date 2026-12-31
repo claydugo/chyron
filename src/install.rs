@@ -1,4 +1,5 @@
 use crate::codex;
+use crate::command;
 use crate::config::{self, Source};
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -8,7 +9,7 @@ use std::process::{Command, Stdio};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 const PI_EXTENSION: &str = include_str!("../integrations/pi/chyron.ts");
-const OPENCODE_PLUGIN: &str = include_str!("../integrations/opencode/chyron.ts");
+const OPENCODE_PLUGIN: &str = include_str!("../integrations/opencode/tmux.ts");
 const OPENCODE_TUI: &str = include_str!("../integrations/opencode/tui.ts");
 const REFRESH_SECONDS: u64 = 10;
 const HERMES_EVENTS: [&str; 8] = [
@@ -17,9 +18,9 @@ const HERMES_EVENTS: [&str; 8] = [
     "post_approval_response",
     "on_human_input_request",
     "on_human_input_resolved",
-    "on_stream_end",
     "agent_loop_stopped",
     "on_session_end",
+    "on_session_finalize",
 ];
 
 #[derive(Clone, Copy)]
@@ -69,11 +70,15 @@ impl Target {
     fn directory(self) -> PathBuf {
         match self {
             Self::Claude => config::base_directory("CLAUDE_CONFIG_DIR", ".claude"),
-            Self::Antigravity => PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+            Self::Antigravity => std::env::home_dir()
+                .unwrap_or_default()
                 .join(".gemini/antigravity-cli"),
             Self::Pi => config::base_directory("PI_CODING_AGENT_DIR", ".pi/agent"),
             Self::Codex => config::base_directory("CODEX_HOME", ".codex"),
             Self::Gemini => config::base_directory("GEMINI_CLI_HOME", ".gemini"),
+            Self::Hermes if cfg!(windows) => {
+                config::base_directory("HERMES_HOME", "AppData/Local/hermes")
+            }
             Self::Hermes => config::base_directory("HERMES_HOME", ".hermes"),
             Self::Opencode => config::base_directory("XDG_CONFIG_HOME", ".config").join("opencode"),
             Self::Grok => config::base_directory("GROK_HOME", ".grok"),
@@ -214,7 +219,11 @@ fn write_with_backup(path: &Path, content: &str) -> Result<String, String> {
     let mut message = String::new();
     if path.exists() && !backup.exists() {
         std::fs::copy(&path, &backup).map_err(describe)?;
-        let _ = writeln!(message, "Saved the old settings to {}.", backup.display());
+        let _ = writeln!(
+            message,
+            "Saved the old settings to {}.",
+            backup.display().to_string().trim_start_matches(r"\\?\")
+        );
     }
     replace(&path, content).map_err(describe)?;
     Ok(message)
@@ -222,19 +231,42 @@ fn write_with_backup(path: &Path, content: &str) -> Result<String, String> {
 
 fn executable() -> Result<String, String> {
     std::env::current_exe()
-        .map(|path| path.display().to_string())
+        .map(|path| {
+            let path = path.display().to_string();
+            if cfg!(windows) {
+                path.replace('\\', "/")
+            } else {
+                path
+            }
+        })
         .map_err(|error| format!("cannot find the chyron executable: {error}"))
 }
 
 fn shell_quote(path: &str) -> String {
     if path
         .chars()
-        .all(|character| character.is_alphanumeric() || "/._-+".contains(character))
+        .all(|character| character.is_alphanumeric() || "/._-+:".contains(character))
     {
         path.to_owned()
+    } else if cfg!(windows) {
+        format!("\"{path}\"")
     } else {
         format!("'{}'", path.replace('\'', r"'\''"))
     }
+}
+
+fn status_command(target: Target) -> Result<String, String> {
+    let command = shell_quote(&executable()?);
+    let powershell = match target {
+        Target::Codex | Target::Gemini => true,
+        Target::Claude => command::shell().is_none(),
+        _ => false,
+    };
+    Ok(if cfg!(windows) && powershell && command.starts_with('"') {
+        format!("& {command}")
+    } else {
+        command
+    })
 }
 
 fn parse_json(path: &Path, text: Option<&str>) -> Result<Value, String> {
@@ -273,10 +305,7 @@ fn install_json(target: Target) -> Result<String, String> {
             .or_insert_with(|| Value::from(REFRESH_SECONDS));
     }
     status_line.insert("type".to_owned(), Value::from("command"));
-    status_line.insert(
-        "command".to_owned(),
-        Value::from(shell_quote(&executable()?)),
-    );
+    status_line.insert("command".to_owned(), Value::from(status_command(target)?));
     settings["statusLine"] = Value::Object(status_line);
     let mut message = if settings == original {
         format!("{} already runs chyron.\n", target.label())
@@ -300,10 +329,10 @@ fn runs_chyron(settings: &Value) -> bool {
     settings["statusLine"]["command"]
         .as_str()
         .is_some_and(|command| {
-            executable().is_ok_and(|executable| command == shell_quote(&executable))
-                || Path::new(command.trim_matches('\''))
+            executable().is_ok_and(|executable| command_binary(command) == executable)
+                || Path::new(&command_binary(command))
                     .file_name()
-                    .is_some_and(|name| name == "chyron")
+                    .is_some_and(|name| name == "chyron" || name == "chyron.exe")
         })
 }
 
@@ -372,7 +401,9 @@ fn uninstall_extension(target: Target) -> Result<String, String> {
 }
 
 fn opencode_tmux_path() -> PathBuf {
-    Target::Opencode.directory().join("plugins/chyron/index.ts")
+    Target::Opencode
+        .directory()
+        .join("plugins/chyron-tmux/tui.ts")
 }
 
 fn install_opencode_tmux() -> Result<String, String> {
@@ -524,7 +555,12 @@ fn install_grok(target: Target) -> Result<String, String> {
         .as_table_like_mut()
         .ok_or_else(|| "'ui.status_line' in config.toml is not a table".to_owned())?;
     status.insert("type", value("command"));
-    status.insert("command", value(shell_quote(&executable()?)));
+    let command = if cfg!(windows) {
+        executable()?
+    } else {
+        status_command(target)?
+    };
+    status.insert("command", value(command));
     if !status.contains_key("refresh_interval") {
         status.insert("refresh_interval", value(10_i64));
     }
@@ -583,8 +619,8 @@ fn uninstall_grok(target: Target) -> Result<String, String> {
     ))
 }
 
-fn tmux_command() -> Result<String, String> {
-    Ok(format!("{} tmux-state", shell_quote(&executable()?)))
+fn tmux_command(target: Target) -> Result<String, String> {
+    Ok(format!("{} tmux-state", status_command(target)?))
 }
 
 fn is_chyron_tmux_hook(entry: &Value) -> bool {
@@ -612,12 +648,13 @@ fn strip_nested_tmux_hooks(hooks: &mut Map<String, Value>) {
 
 fn install_nested_tmux_hooks(
     path: &Path,
-    label: &str,
+    target: Target,
     events: &[(&str, Option<&str>)],
 ) -> Result<String, String> {
     let original = parse_json(path, read(path)?.as_deref())?;
     let mut document = original.clone();
-    let command = tmux_command()?;
+    let label = target.label();
+    let command = tmux_command(target)?;
     let mut hooks = document
         .get("hooks")
         .and_then(Value::as_object)
@@ -654,7 +691,7 @@ fn install_nested_tmux_hooks(
 fn install_claude_tmux() -> Result<String, String> {
     install_nested_tmux_hooks(
         &Target::Claude.file(),
-        "Claude Code",
+        Target::Claude,
         &[
             ("UserPromptSubmit", None),
             ("PreToolUse", Some("AskUserQuestion|ExitPlanMode")),
@@ -667,14 +704,16 @@ fn install_claude_tmux() -> Result<String, String> {
 }
 
 fn antigravity_hooks_path() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".gemini/config/hooks.json")
+    std::env::home_dir()
+        .unwrap_or_default()
+        .join(".gemini/config/hooks.json")
 }
 
 fn install_antigravity_tmux() -> Result<String, String> {
     let path = antigravity_hooks_path();
     let original = parse_json(&path, read(&path)?.as_deref())?;
     let mut document = original.clone();
-    let command = tmux_command()?;
+    let command = tmux_command(Target::Antigravity)?;
     let hook = json!({ "type": "command", "command": command, "timeout": 5 });
     document["chyron-tmux-state"] = json!({
         "PreInvocation": [hook],
@@ -695,7 +734,7 @@ fn install_antigravity_tmux() -> Result<String, String> {
 fn install_codex_tmux() -> Result<String, String> {
     install_nested_tmux_hooks(
         &Target::Codex.directory().join("hooks.json"),
-        "Codex CLI",
+        Target::Codex,
         &[
             ("UserPromptSubmit", None),
             ("PermissionRequest", None),
@@ -710,7 +749,7 @@ fn install_codex_tmux() -> Result<String, String> {
 fn install_gemini_tmux() -> Result<String, String> {
     install_nested_tmux_hooks(
         &Target::Gemini.file(),
-        "Gemini CLI",
+        Target::Gemini,
         &[
             ("BeforeAgent", None),
             ("BeforeTool", Some("ask_user")),
@@ -725,7 +764,7 @@ fn install_gemini_tmux() -> Result<String, String> {
 fn install_grok_tmux() -> Result<String, String> {
     install_nested_tmux_hooks(
         &grok_hooks_path(),
-        "Grok Build",
+        Target::Grok,
         &[
             ("UserPromptSubmit", None),
             ("PreToolUse", Some("AskUserQuestion|ExitPlanMode")),
@@ -862,7 +901,7 @@ fn render_hermes_hooks(text: &str, command: &str) -> Result<String, String> {
 fn install_hermes_tmux() -> Result<String, String> {
     let path = Target::Hermes.file();
     let existing = read(&path)?.unwrap_or_default();
-    let updated = render_hermes_hooks(&existing, &tmux_command()?)?;
+    let updated = render_hermes_hooks(&existing, &tmux_command(Target::Hermes)?)?;
     if updated == existing {
         return Ok("Hermes Agent tmux hooks are already installed.\n".to_owned());
     }
@@ -1000,7 +1039,16 @@ pub fn select(path: &Path, theme: Option<&str>, colors: Option<&str>) -> Result<
 }
 
 fn command_binary(command: &str) -> String {
-    let trimmed = command.trim_start();
+    let trimmed = command.trim_start_matches(['&', ' ']);
+    if Path::new(trimmed).is_file() {
+        return trimmed.to_owned();
+    }
+    if let Some((quoted, _)) = trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.split_once('"'))
+    {
+        return quoted.to_owned();
+    }
     if let Some(rest) = trimmed.strip_prefix('\'') {
         let mut parsed = String::new();
         let mut remaining = rest;
@@ -1398,7 +1446,7 @@ fn tmux_text_has_state(text: &str) -> bool {
 
 fn tmux_config_with_state() -> Option<PathBuf> {
     let candidates = [
-        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".tmux.conf"),
+        std::env::home_dir().unwrap_or_default().join(".tmux.conf"),
         config::base_directory("XDG_CONFIG_HOME", ".config").join("tmux/tmux.conf"),
     ];
     candidates.into_iter().find(|path| {

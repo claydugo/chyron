@@ -120,12 +120,23 @@ fn resolve_state(payload: &Value) -> Option<PaneState> {
                 },
             )
         }
-        "AfterAgent" | "StopFailure" | "on_stream_end" | "on_session_finalize" => {
-            Some(PaneState::Done)
+        "on_session_end" => {
+            let interrupted = payload
+                .pointer("/extra/interrupted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            Some(if interrupted {
+                PaneState::Clear
+            } else {
+                PaneState::Done
+            })
         }
-        "SessionEnd" | "Interrupt" | "StopCancelled" | "on_session_end" | "agent_loop_stopped" => {
-            Some(PaneState::Clear)
-        }
+        "AfterAgent" | "StopFailure" => Some(PaneState::Done),
+        "SessionEnd"
+        | "Interrupt"
+        | "StopCancelled"
+        | "on_session_finalize"
+        | "agent_loop_stopped" => Some(PaneState::Clear),
         _ => None,
     }
 }
@@ -202,7 +213,7 @@ pub fn run(explicit: Option<&str>) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const EVENT_CASES: [(&str, Option<PaneState>); 21] = [
+    const EVENT_CASES: [(&str, Option<PaneState>); 22] = [
         (
             r#"{"hookEventName":"PreInvocation","conversationId":"root","rootConversationId":"root","invocationNum":0}"#,
             Some(PaneState::Working),
@@ -250,11 +261,15 @@ mod tests {
             Some(PaneState::Blocked),
         ),
         (
-            r#"{"hook_event_name":"on_stream_end"}"#,
+            r#"{"hook_event_name":"on_session_end","extra":{"interrupted":false}}"#,
             Some(PaneState::Done),
         ),
         (
-            r#"{"hook_event_name":"on_session_end"}"#,
+            r#"{"hook_event_name":"on_session_end","extra":{"interrupted":true}}"#,
+            Some(PaneState::Clear),
+        ),
+        (
+            r#"{"hook_event_name":"on_session_finalize"}"#,
             Some(PaneState::Clear),
         ),
         (

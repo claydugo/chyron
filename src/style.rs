@@ -192,7 +192,8 @@ impl ColorDepth {
                 Ok(Self::None)
             }
             "auto"
-                if matches!(variable("COLORTERM").as_str(), "truecolor" | "24bit")
+                if cfg!(windows)
+                    || matches!(variable("COLORTERM").as_str(), "truecolor" | "24bit")
                     || variable("TERM").is_empty() =>
             {
                 Ok(Self::TrueColor)

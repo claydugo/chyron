@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
@@ -94,13 +94,28 @@ fn store(path: &Path, output: &str, cache_seconds: u64) {
     }
 }
 
+pub fn shell() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return Some(PathBuf::from("sh"));
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?).find_map(|directory| {
+        let direct = directory.join("sh.exe");
+        let bundled = directory.with_file_name("bin").join("sh.exe");
+        if direct.is_file() {
+            Some(direct)
+        } else {
+            (directory.join("git.exe").is_file() && bundled.is_file()).then_some(bundled)
+        }
+    })
+}
+
 fn execute(
     command: &str,
     working_directory: &str,
     input: String,
     timeout: Duration,
 ) -> Option<String> {
-    let mut process = Command::new("sh");
+    let mut process = Command::new(shell()?);
     process
         .arg("-c")
         .arg(command)
@@ -110,8 +125,12 @@ fn execute(
     if Path::new(working_directory).is_dir() {
         process.current_dir(working_directory);
     }
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut process, 0);
     let deadline = Instant::now() + timeout;
     let mut child = process.spawn().ok()?;
+    #[cfg(windows)]
+    let job = crate::windows::Job::containing(&child);
     let mut stdin = child.stdin.take()?;
     let mut stdout = child.stdout.take()?;
     std::thread::spawn(move || stdin.write_all(input.as_bytes()));
@@ -127,8 +146,11 @@ fn execute(
     if let Some(output) = collect(&mut child, &receiver, deadline) {
         return Some(String::from_utf8_lossy(&output).trim_end().to_owned());
     }
+    #[cfg(windows)]
+    job.terminate();
+    #[cfg(unix)]
     let _ = Command::new("pkill")
-        .args(["-KILL", "-P", &child.id().to_string()])
+        .args(["-KILL", "-g", &child.id().to_string()])
         .status();
     let _ = child.kill();
     let _ = child.wait();

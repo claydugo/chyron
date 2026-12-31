@@ -11,6 +11,8 @@ mod style;
 mod template;
 mod tmux_state;
 mod ui_tree;
+#[cfg(windows)]
+mod windows;
 
 use crate::config::Source;
 use crate::snapshot::{Client, Snapshot};
@@ -109,6 +111,8 @@ fn parse_arguments() -> Result<Arguments, String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    windows::keep_standard_handles_private();
     let arguments = match parse_arguments() {
         Ok(arguments) => arguments,
         Err(error) => {

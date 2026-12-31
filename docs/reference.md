@@ -148,6 +148,6 @@ timeout_milliseconds = 200
 format = "[{output}](yellow)"
 ```
 
-Commands run via `sh -c` in the session's workspace directory with the status JSON on stdin. All the commands in a layout run at the same time. chyron reads the output until `sh` exits and does not wait for background processes.
+Commands run via `sh -c` in the session's workspace directory with the status JSON on stdin. All the commands in a layout run at the same time. chyron reads the output until `sh` exits and does not wait for background processes. On Windows, chyron uses `sh.exe` from `PATH` or from Git for Windows. Without Git for Windows, `command` segments show nothing.
 
 Output caches under `~/.cache/chyron/` for `cache_seconds`. When a command passes `timeout_milliseconds` (default `500`), chyron stops it and shows the last cached value. With `cache_seconds` set, chyron tries again only after that time. It deletes cached output that is older than 7 days.

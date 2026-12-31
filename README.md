@@ -17,7 +17,7 @@ A fast, local status line and tmux alert tracker for coding agent CLIs. Show con
 
 ## Install
 
-Install a prebuilt binary on Linux or macOS (no Rust toolchain needed):
+Install a prebuilt binary on Linux, macOS, or Windows (no Rust toolchain needed):
 
 ```sh
 # Homebrew (macOS and Linux)
@@ -25,6 +25,9 @@ brew install claydugo/tap/chyron
 
 # Shell installer (Linux and macOS)
 curl --proto '=https' --tlsv1.2 -fsSL https://github.com/claydugo/chyron/releases/latest/download/install.sh | sh
+
+# Scoop (Windows)
+scoop install https://github.com/claydugo/chyron/releases/latest/download/chyron.json
 ```
 
 Or install with Cargo:
@@ -51,9 +54,11 @@ chyron install
 | Grok Build | `~/.grok/config.toml` | `~/.grok/hooks/chyron.json` |
 | Gemini CLI | None | `~/.gemini/settings.json` |
 | Hermes Agent | None | `~/.hermes/config.yaml` |
-| OpenCode | `~/.config/opencode/plugins/chyron/tui.ts` | `~/.config/opencode/plugins/chyron/index.ts` |
+| OpenCode | `~/.config/opencode/plugins/chyron/tui.ts` | `~/.config/opencode/plugins/chyron-tmux/tui.ts` |
 
 `chyron install` keeps your existing settings (and preserves comments in TOML and YAML files). On first edit, it saves a `*.chyron-backup` copy next to each existing file. Run `chyron uninstall` (with an optional `--target` or `--tmux`) to remove `chyron` and restore backups.
+
+On Windows, Hermes Agent uses `%LOCALAPPDATA%\hermes\config.yaml`. The Codex CLI status line needs a Codex version with the `tui_extensions_statusline` feature (0.180.0 has it). `command` segments need [Git for Windows](https://gitforwindows.org), and tmux alerts need [psmux](https://github.com/psmux/psmux) 3.4.0 or later.
 
 For Claude Code and Grok Build, `chyron install` sets a 10-second refresh interval when unset so countdown timers stay current while idle.
 

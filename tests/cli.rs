@@ -1,4 +1,3 @@
-#![cfg(unix)]
 #![expect(
     clippy::panic_in_result_fn,
     reason = "Test assertions report differences while setup errors propagate"
@@ -6,6 +5,7 @@
 
 use std::error::Error;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -29,11 +29,21 @@ fn invoke(
     command
         .args(arguments)
         .env_clear()
-        .env("HOME", home)
-        .env("PATH", "/usr/bin:/bin")
+        .env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }, home)
+        .env(
+            "PATH",
+            if cfg!(windows) {
+                r"C:\Program Files\Git\cmd;C:\Windows\System32"
+            } else {
+                "/usr/bin:/bin"
+            },
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(system_root) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", system_root);
+    }
     for (key, value) in environment {
         command.env(key, value);
     }
@@ -99,6 +109,7 @@ fn write_fixtures(
     std::fs::create_dir_all(home.join(".codex"))?;
     std::fs::create_dir_all(home.join(".grok"))?;
     std::fs::write(&settings, settings_text)?;
+    #[cfg(unix)]
     std::fs::set_permissions(&settings, PermissionsExt::from_mode(0o600))?;
     std::fs::write(&antigravity, "{}\n")?;
     std::fs::write(&codex, codex_text)?;
@@ -115,9 +126,10 @@ fn write_fixtures(
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "One scenario covers the full flow")]
 fn install_doctor_set_and_uninstall_round_trip() -> Result<(), Box<dyn Error>> {
     let home = scratch("install")?;
-    let binary = home.join("chyron");
+    let binary = home.join(format!("chyron{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(env!("CARGO_BIN_EXE_chyron"), &binary)?;
     let settings = home.join(".claude/settings.json");
     let codex = home.join(".codex/config.toml");
@@ -150,20 +162,28 @@ fn install_doctor_set_and_uninstall_round_trip() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         (
             run(
-                Path::new("/bin/sh"),
+                Path::new(if cfg!(windows) {
+                    "C:/Program Files/Git/bin/sh.exe"
+                } else {
+                    "/bin/sh"
+                }),
                 &["-c", command],
                 &home,
                 "{\"model\":{\"display_name\":\"Opus\"}}"
             )?,
-            std::fs::metadata(&settings)?.permissions().mode() & 0o777,
             std::fs::read_to_string(&config)?,
         ),
         (
             "\u{1b}[38;2;1;2;3mOpus\u{1b}[0m \u{1b}[38;2;235;154;163mx\u{1b}[0m".to_owned(),
-            0o600,
             "# look\ntheme = \"mine\" # calm\n".to_owned(),
         ),
-        "installed command must run with spaces, preserve permissions, and keep TOML comments"
+        "installed command must run with spaces and keep TOML comments"
+    );
+    #[cfg(unix)]
+    assert_eq!(
+        std::fs::metadata(&settings)?.permissions().mode() & 0o777,
+        0o600,
+        "install must preserve permissions"
     );
 
     run(&binary, &["uninstall"], &home, "")?;
@@ -180,10 +200,79 @@ fn install_doctor_set_and_uninstall_round_trip() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(windows)]
 #[test]
+#[expect(clippy::too_many_lines, reason = "One scenario covers the full flow")]
+fn installed_commands_run_in_each_windows_shell() -> Result<(), Box<dyn Error>> {
+    use std::os::windows::process::CommandExt;
+    let home = scratch("windows shells")?;
+    let binary = home.join("chyron.exe");
+    std::fs::copy(env!("CARGO_BIN_EXE_chyron"), &binary)?;
+    for directory in [".claude", ".codex", ".gemini/antigravity-cli", ".grok"] {
+        std::fs::create_dir_all(home.join(directory))?;
+    }
+    std::fs::write(home.join(".gemini/settings.json"), "{}\n")?;
+    let without_git = [("PATH", r"C:\Windows\System32")];
+    invoke(&binary, &["install", "--tmux"], &home, &without_git, "")?;
+    let grok: toml::Table =
+        toml::from_str(&std::fs::read_to_string(home.join(".grok/config.toml"))?)?;
+    assert_eq!(
+        grok["ui"]["status_line"]["command"].as_str(),
+        Some(binary.display().to_string().replace('\\', "/").as_str()),
+        "Grok Build must get a bare path"
+    );
+    let doctor = run(&binary, &["doctor"], &home, "")?;
+    assert!(
+        doctor.contains("✓  grok ") && doctor.contains("✓  gemini"),
+        "doctor must accept each installed form: {doctor}"
+    );
+    let nested = "/hooks/Stop/0/hooks/0/command";
+    for (file, pointer, shell) in [
+        (".claude/settings.json", nested, "powershell.exe"),
+        (".codex/hooks.json", nested, "powershell.exe"),
+        (
+            ".gemini/settings.json",
+            "/hooks/AfterAgent/0/hooks/0/command",
+            "powershell.exe",
+        ),
+        (
+            ".gemini/config/hooks.json",
+            "/chyron-tmux-state/Stop/0/command",
+            "cmd.exe",
+        ),
+    ] {
+        let settings: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(home.join(file))?)?;
+        let command = settings
+            .pointer(pointer)
+            .and_then(serde_json::Value::as_str)
+            .ok_or("no command")?;
+        let line = if shell == "cmd.exe" {
+            format!("/C \"{command}\"")
+        } else {
+            format!("-NoProfile -Command \"{}\"", command.replace('"', "\\\""))
+        };
+        let output = Command::new(shell)
+            .raw_arg(line)
+            .env_remove("TMUX_PANE")
+            .stdin(Stdio::null())
+            .output()?;
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "{}",
+            "{shell} must run {command}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    std::fs::remove_dir_all(&home)?;
+    Ok(())
+}
+
+#[test]
+#[expect(clippy::too_many_lines, reason = "One scenario covers the full flow")]
 fn command_segments_bound_timeouts_and_reuse_cache() -> Result<(), Box<dyn Error>> {
     let home = scratch("commands")?;
-    let counter = home.join("runs");
+    let counter = home.join("runs").display().to_string().replace('\\', "/");
     std::fs::write(
         home.join(".config/chyron/config.toml"),
         format!(
@@ -193,10 +282,11 @@ separator = " "
 [segments.background]
 type = "command"
 command = "sleep 6 & echo background"
+timeout_milliseconds = 5000
 format = "{{output}}"
 [segments.unread]
 type = "command"
-command = "sleep 6; echo late"
+command = "sleep 1; echo late > '{survivor}'"
 timeout_milliseconds = 300
 format = "{{output}}"
 [segments.quick]
@@ -206,12 +296,16 @@ timeout_milliseconds = 5000
 format = "{{output}}"
 [segments.cached]
 type = "command"
-command = "echo x >> '{}' && wc -l < '{}' | tr -d ' '"
+command = "echo x >> '{counter}' && wc -l < '{counter}' | tr -d ' '"
 cache_seconds = 60
+timeout_milliseconds = 5000
 format = "c{{output}}"
 "#,
-            counter.display(),
-            counter.display(),
+            survivor = home
+                .join("survivor")
+                .display()
+                .to_string()
+                .replace('\\', "/"),
         ),
     )?;
     let binary = Path::new(env!("CARGO_BIN_EXE_chyron"));
@@ -231,6 +325,11 @@ format = "c{{output}}"
     assert_eq!(
         second, "background 16 c1",
         "cached command must reuse output within cache_seconds"
+    );
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        !home.join("survivor").exists(),
+        "a timed-out command must not keep running"
     );
     std::fs::remove_dir_all(&home)?;
     Ok(())
@@ -274,6 +373,7 @@ fn check_schema_and_variables_cli() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[test]
 fn tmux_state_sets_generic_pane_and_window_options() -> Result<(), Box<dyn Error>> {
     let home = scratch("tmux-state")?;
@@ -374,10 +474,11 @@ fn disable_provider_and_git_dirty_render() -> Result<(), Box<dyn Error>> {
             ("CLAUDE_CODE_USE_BEDROCK", "1"),
             ("NO_COLOR", "1"),
         ],
-        &format!(
-            "{{\"model\":{{\"display_name\":\"Opus\"}},\"workspace\":{{\"current_dir\":\"{}\"}}}}",
-            repo.display()
-        ),
+        &serde_json::json!({
+            "model": { "display_name": "Opus" },
+            "workspace": { "current_dir": repo },
+        })
+        .to_string(),
     )?;
     let rendered_text = String::from_utf8_lossy(&rendered.stdout);
     assert!(
@@ -391,6 +492,7 @@ fn disable_provider_and_git_dirty_render() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "One scenario covers the full flow")]
 fn install_pi_symlinks_warnings_and_corrupt_configs() -> Result<(), Box<dyn Error>> {
     let home = scratch("install-edges")?;
     let binary = Path::new(env!("CARGO_BIN_EXE_chyron"));
@@ -404,21 +506,29 @@ fn install_pi_symlinks_warnings_and_corrupt_configs() -> Result<(), Box<dyn Erro
         "pi install must create extension file: {pi_output}"
     );
     assert!(
-        std::fs::read_to_string(&pi_extension)?.contains(&binary.display().to_string()),
+        std::fs::read_to_string(&pi_extension)?
+            .contains(&binary.display().to_string().replace('\\', "/")),
         "pi extension must embed the binary path"
     );
     run(binary, &["uninstall", "--target", "pi"], &home, "")?;
     assert!(!pi_extension.exists(), "pi uninstall must remove extension");
 
-    let target_settings = home.join("real-settings.json");
+    #[cfg(unix)]
     let link_settings = home.join(".claude/settings.json");
+    let target_settings = home.join(if cfg!(unix) {
+        "real-settings.json"
+    } else {
+        ".claude/settings.json"
+    });
     std::fs::write(&target_settings, "{\"disableAllHooks\": true}\n")?;
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&target_settings, &link_settings)?;
     let warned = run(binary, &["install", "--target", "claude"], &home, "")?;
     assert!(
         warned.contains("disableAllHooks"),
         "install must warn when disableAllHooks is true: {warned}"
     );
+    #[cfg(unix)]
     assert!(
         std::fs::symlink_metadata(&link_settings)?
             .file_type()
@@ -468,7 +578,11 @@ const TMUX_FIXTURES: [(&str, &str); 6] = [
         "{\"hooks\":{\"AfterAgent\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"custom-gemini.sh\"}]}]}}\n",
     ),
     (
-        ".hermes/config.yaml",
+        if cfg!(windows) {
+            "AppData/Local/hermes/config.yaml"
+        } else {
+            ".hermes/config.yaml"
+        },
         "model: hermes-4\nhooks:\n  pre_llm_call:\n    - command: custom-hermes.sh\n",
     ),
 ];
@@ -497,6 +611,7 @@ const TMUX_DOCTOR: [&str; 9] = [
 ];
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "One scenario covers the full flow")]
 fn install_and_uninstall_tmux_hooks_preserve_user_hooks() -> Result<(), Box<dyn Error>> {
     let home = scratch("tmux-hooks")?;
     let binary = Path::new(env!("CARGO_BIN_EXE_chyron"));
@@ -539,7 +654,11 @@ fn install_and_uninstall_tmux_hooks_preserve_user_hooks() -> Result<(), Box<dyn 
             .as_array()
             .map(Vec::len))
     };
-    let hermes_after = std::fs::read_to_string(home.join(".hermes/config.yaml"))?;
+    let hermes_after = std::fs::read_to_string(home.join(if cfg!(windows) {
+        "AppData/Local/hermes/config.yaml"
+    } else {
+        ".hermes/config.yaml"
+    }))?;
     let agy_after = read_json(".gemini/config/hooks.json")?;
     assert!(
         read_json(".claude/settings.json")?["statusLine"]["command"].is_string()
@@ -551,7 +670,7 @@ fn install_and_uninstall_tmux_hooks_preserve_user_hooks() -> Result<(), Box<dyn 
             && hermes_after.contains("custom-hermes.sh")
             && !hermes_after.contains("tmux-state")
             && !home
-                .join(".config/opencode/plugins/chyron/index.ts")
+                .join(".config/opencode/plugins/chyron-tmux/tui.ts")
                 .exists()
             && home.join(".config/opencode/plugins/chyron/tui.ts").exists()
             && !home.join(".grok/hooks/chyron.json").exists(),

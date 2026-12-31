@@ -249,7 +249,7 @@ pub fn save_last_input(client: crate::snapshot::Client, text: &str) {
 pub fn base_directory(variable: &str, fallback: &str) -> PathBuf {
     match std::env::var_os(variable) {
         Some(directory) if !directory.is_empty() => PathBuf::from(directory),
-        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(fallback),
+        _ => std::env::home_dir().unwrap_or_default().join(fallback),
     }
 }
 

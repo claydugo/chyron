@@ -47,7 +47,7 @@ jobs:
             },
             "files": [
               "$tmp/integrations/pi/chyron.ts",
-              "$tmp/integrations/opencode/chyron.ts",
+              "$tmp/integrations/opencode/tmux.ts",
               "$tmp/integrations/opencode/tui.ts"
             ]
           }

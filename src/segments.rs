@@ -533,21 +533,25 @@ fn vim(variables: &mut Variables, snapshot: &Snapshot) {
 }
 
 fn abbreviate_home(current: &str, home: &str) -> String {
-    let home = home.trim_end_matches('/');
+    let home = home.trim_end_matches(std::path::is_separator);
     if home.is_empty() {
         return current.to_owned();
     }
     match current.strip_prefix(home) {
         Some("") => "~".to_owned(),
-        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        Some(rest) if rest.starts_with(std::path::is_separator) => format!("~{rest}"),
         _ => current.to_owned(),
     }
 }
 
 fn directory(variables: &mut Variables, snapshot: &Snapshot) {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = std::env::home_dir().unwrap_or_default();
     put(variables, "name", basename(&snapshot.cwd));
-    put(variables, "path", abbreviate_home(&snapshot.cwd, &home));
+    put(
+        variables,
+        "path",
+        abbreviate_home(&snapshot.cwd, &home.to_string_lossy()),
+    );
     put(variables, "project", basename(&snapshot.project_dir));
 }
 
@@ -995,6 +999,12 @@ mod tests {
             abbreviate_home("/home/clay/project", "/home/clay/"),
             "~/project",
             "trailing slash on HOME must still abbreviate"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            abbreviate_home(r"C:\Users\clay\project", r"C:\Users\clay"),
+            r"~\project",
+            "backslash paths must abbreviate"
         );
         let payload = json!({
             "model": { "id": "gemini-4-neon-high" },

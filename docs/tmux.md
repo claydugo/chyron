@@ -2,6 +2,8 @@
 
 `chyron tmux-state` tracks whether an agent session in a tmux pane is `working`, `blocked` on user input, or `done`. It sets `@chyron_pane_state` on the active pane and sets `@chyron_state` on the window to the highest-urgency state across all panes in that window (`blocked` beats `working`, and `working` beats `done`). Subagent hook events do not overwrite the root session state.
 
+On Windows, use [psmux](https://github.com/psmux/psmux) 3.4.0 or later. Earlier versions do not store pane options and can set the state on the wrong session.
+
 ## Quick setup
 
 Run one command to configure hooks for every detected CLI (Claude Code, Antigravity CLI, Codex CLI, Gemini CLI, Hermes Agent, OpenCode, and Grok Build; Pi enables tmux state automatically):
@@ -102,6 +104,8 @@ Add hooks to `~/.codex/hooks.json`:
 }
 ```
 
+Codex 0.180.0 runs hooks in a shared background server. All windows then report to the pane that started the server. To make each window report its own state, start Codex with `--no-daemon` or run `codex features disable daemon_auto_start`.
+
 ### Gemini CLI
 
 Run `chyron install --target gemini` (or `chyron install --tmux`), or add hooks to `~/.gemini/settings.json`:
@@ -135,17 +139,17 @@ hooks:
     - command: "chyron tmux-state"
   on_human_input_resolved:
     - command: "chyron tmux-state"
-  on_stream_end:
-    - command: "chyron tmux-state"
   agent_loop_stopped:
     - command: "chyron tmux-state"
   on_session_end:
+    - command: "chyron tmux-state"
+  on_session_finalize:
     - command: "chyron tmux-state"
 ```
 
 ### OpenCode
 
-Run `chyron install --tmux --target opencode` (or `chyron install --tmux`) to install `~/.config/opencode/plugins/chyron/index.ts`, which maps `session.status`, `session.idle`, `permission.asked`, and `question.asked` events to `chyron tmux-state`. `chyron install --target opencode` installs the `prompt.footer` status line in `~/.config/opencode/plugins/chyron/tui.ts`.
+Run `chyron install --tmux --target opencode` (or `chyron install --tmux`) to install `~/.config/opencode/plugins/chyron-tmux/tui.ts`, which maps `session.execution`, `permission`, and `form` events of the open session to `chyron tmux-state`. `chyron install --target opencode` installs the `prompt.footer` status line in `~/.config/opencode/plugins/chyron/tui.ts`.
 
 ### Grok Build
 

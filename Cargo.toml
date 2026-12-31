@@ -16,6 +16,14 @@ pkg-url = "{ repo }/releases/download/v{ version }/chyron-{ target }-v{ version 
 bin-dir = "chyron{ binary-ext }"
 pkg-fmt = "tgz"
 
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/chyron-{ target }-v{ version }.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/chyron-{ target }-v{ version }.zip"
+pkg-fmt = "zip"
+
 [[bin]]
 name = "chyron"
 path = "src/main.rs"
@@ -28,6 +36,9 @@ serde_json = { version = "1.0.157", features = ["preserve_order"] }
 toml = "1.2.3"
 toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }
 unicode-width = "0.2.3"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
