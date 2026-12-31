@@ -1,2 +1,4 @@
+.pixi/
+.rumdl_cache/
 target
 !.claude/skills

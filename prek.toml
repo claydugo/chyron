@@ -1,51 +1,125 @@
+minimum_prek_version = "0.5.4"
+default_stages = ["pre-commit"]
 default_install_hook_types = ["pre-commit", "pre-push"]
-
-[[repos]]
-repo = "builtin"
-hooks = [
-  { id = "trailing-whitespace", exclude = "^docs/.*\\.svg$" },
-  { id = "end-of-file-fixer", exclude = "^docs/.*\\.svg$" },
-  { id = "check-toml" },
-  { id = "check-yaml" },
-  { id = "check-json" },
-  { id = "check-merge-conflict" },
-  { id = "check-added-large-files" },
-]
 
 [[repos]]
 repo = "local"
 
 [[repos.hooks]]
-id = "cargo-fmt"
-name = "cargo fmt --check"
-entry = "cargo fmt --check"
+id = "rustfmt"
+name = "Rustfmt"
 language = "system"
-files = "\\.rs$"
+entry = "pixi run --locked -e rust cargo fmt --all"
+files = { glob = ["**/*.rs", "Cargo.toml", "rustfmt.toml", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
 pass_filenames = false
-stages = ["pre-commit"]
+priority = 3
 
 [[repos.hooks]]
-id = "install-sh-syntax"
-name = "sh -n install.sh"
-entry = "sh -n install.sh"
+id = "rumdl"
+name = "rumdl"
 language = "system"
-files = "^install\\.sh$"
-pass_filenames = false
-stages = ["pre-commit"]
+entry = "pixi run --locked -e lint rumdl check --fix"
+types = ["markdown"]
+priority = 1
 
 [[repos.hooks]]
-id = "cargo-clippy"
-name = "cargo clippy"
-entry = "cargo clippy --locked --all-targets -- -D warnings"
+id = "rumdl-check"
+name = "rumdl check"
 language = "system"
-files = "(^Cargo\\.(toml|lock)$|\\.rs$)"
+entry = "pixi run --locked -e lint rumdl check ."
+files = { glob = ["**/*.md", ".rumdl.toml", ".gitignore", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
 pass_filenames = false
+priority = 10
+
+[[repos.hooks]]
+id = "tombi-format"
+name = "Tombi format"
+language = "system"
+entry = "pixi run --locked -e lint tombi format"
+files = { glob = "**/*.toml" }
+priority = 2
+
+[[repos.hooks]]
+id = "tombi-format-check"
+name = "Tombi format check"
+language = "system"
+entry = "pixi run --locked -e lint tombi format --check"
+files = { glob = ["**/*.toml", ".gitignore", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
+pass_filenames = false
+priority = 10
+
+[[repos.hooks]]
+id = "tombi"
+name = "Tombi lint"
+language = "system"
+entry = "pixi run --locked -e lint tombi lint --error-on-warnings"
+files = { glob = ["**/*.toml", ".gitignore", "pixi.lock"] }
+include_deleted = true
+pass_filenames = false
+priority = 10
+
+[[repos.hooks]]
+id = "shellcheck"
+name = "shellcheck"
+language = "system"
+entry = "pixi run --locked -e lint shellcheck install.sh"
+files = { glob = ["install.sh", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
+pass_filenames = false
+priority = 10
+
+[[repos.hooks]]
+id = "actionlint"
+name = "actionlint"
+language = "system"
+entry = "pixi run --locked -e lint actionlint"
+files = { glob = [".github/workflows/*.{yml,yaml}", ".github/actionlint.{yml,yaml}", ".gitignore", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
+pass_filenames = false
+priority = 10
+
+[[repos.hooks]]
+id = "zizmor"
+name = "zizmor"
+language = "system"
+entry = "pixi run --locked -e lint zizmor --strict-collection --no-progress ."
+files = { glob = [".github/workflows/*.{yml,yaml}", ".github/dependabot.{yml,yaml}", ".github/zizmor.{yml,yaml}", "zizmor.{yml,yaml}", ".gitignore", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
+pass_filenames = false
+priority = 10
+
+[[repos.hooks]]
+id = "rustfmt-check"
+name = "Rustfmt check"
+language = "system"
+entry = "pixi run --locked -e rust cargo fmt --all --check"
 stages = ["pre-push"]
+files = { glob = ["**/*.rs", "Cargo.toml", "rustfmt.toml", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
+pass_filenames = false
+priority = 0
+
+[[repos.hooks]]
+id = "clippy"
+name = "Clippy"
+language = "system"
+entry = "pixi run --locked -e rust check-rust"
+stages = ["pre-push"]
+files = { glob = ["**/*.rs", "Cargo.toml", "Cargo.lock", "clippy.toml", "rustfmt.toml", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
+pass_filenames = false
+priority = 10
 
 [[repos.hooks]]
 id = "cargo-test"
-name = "cargo test"
-entry = "cargo test --locked"
+name = "Cargo test"
 language = "system"
-pass_filenames = false
+entry = "pixi run --locked -e rust test-rust"
 stages = ["pre-push"]
+files = { glob = ["**/*.rs", "Cargo.toml", "Cargo.lock", "themes/**", "colors/**", "config/**", "integrations/**", "tests/**", "pixi.toml", "pixi.lock", "prek.toml"] }
+include_deleted = true
+pass_filenames = false
+priority = 20

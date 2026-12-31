@@ -4,12 +4,17 @@ version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 description = "A TOML-configured status line for coding agent CLIs"
-license = "MIT"
-repository = "https://github.com/claydugo/chyron"
 readme = "README.md"
-keywords = ["statusline", "tui", "cli", "agent", "tmux"]
-include = ["/src", "/config", "/themes", "/colors", "/integrations", "/README.md", "/LICENSE"]
+repository = "https://github.com/claydugo/chyron"
+license = "MIT"
+keywords = ["agent", "cli", "statusline", "tmux", "tui"]
 categories = ["command-line-utilities"]
+include = ["/src", "/config", "/themes", "/colors", "/integrations", "/README.md", "/LICENSE"]
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/chyron-{ target }-v{ version }.tar.gz"
+bin-dir = "chyron{ binary-ext }"
+pkg-fmt = "tgz"
 
 [[bin]]
 name = "chyron"
@@ -21,13 +26,8 @@ schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 toml = "1.2.3"
-toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }
 unicode-width = "0.2.3"
-
-[package.metadata.binstall]
-pkg-url = "{ repo }/releases/download/v{ version }/chyron-{ target }-v{ version }.tar.gz"
-bin-dir = "chyron{ binary-ext }"
-pkg-fmt = "tgz"
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
@@ -76,7 +76,7 @@ unused = { level = "deny", priority = -1 }
 
 [profile.release]
 opt-level = 3
-lto = true
-codegen-units = 1
-panic = "abort"
 strip = true
+lto = true
+panic = "abort"
+codegen-units = 1
