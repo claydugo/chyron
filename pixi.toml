@@ -39,7 +39,7 @@ nodejs = ">=24,<25"
 render-themes = "pixi run --locked -e rust cargo build --locked && CHYRON_BINARY=target/debug/chyron node scripts/render-themes.mjs"
 
 [environments]
-default = { features = ["rust"], solve-group = "default" }
+default = { features = ["rust", "lint"], solve-group = "default" }
 rust = { features = ["rust"], no-default-feature = true }
 lint = { features = ["lint"], no-default-feature = true }
 assets = { features = ["assets"], no-default-feature = true }
