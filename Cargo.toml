@@ -38,7 +38,7 @@ toml_edit = { version = "0.25", default-features = false, features = ["display",
 unicode-width = "0.2.3"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
