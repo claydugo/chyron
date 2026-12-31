@@ -83,14 +83,14 @@ jobs:
           node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/pi/chyron.ts", "utf8"))); })' | node --input-type=module --check
           node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/opencode/chyron.ts", "utf8"))); })' | node --input-type=module --check
           node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/opencode/tui.ts", "utf8"))); })' | node --input-type=module --check
-          node -e '
+          node <<'EOF'
             const fs = require("node:fs"), path = require("node:path");
             const cargo = fs.readFileSync("Cargo.toml", "utf8");
             const release = fs.readFileSync(".github/workflows/release.yml", "utf8");
             if (!cargo.includes("chyron-{ target }-v{ version }.tar.gz")) {
               throw new Error("Cargo.toml binstall pkg-url does not match expected archive pattern");
             }
-            if (!release.includes("archive=\"chyron-$TARGET-$TAG.tar.gz\"")) {
+            if (!release.includes('archive="chyron-$TARGET-$TAG.tar.gz"')) {
               throw new Error("release.yml archive naming does not match Cargo.toml binstall pkg-url");
             }
             const files = ["README.md", "CONTRIBUTING.md", "docs/customize.md", "docs/reference.md", "docs/tmux.md", ".agents/skills/customize-chyron/SKILL.md", ".agents/skills/contribute-chyron/SKILL.md"];
@@ -108,7 +108,7 @@ jobs:
               }
             }
             if (failed) process.exit(1);
-          '
+          EOF
       - name: Test install.sh end to end
         run: |
           tmp="$(mktemp -d)"
