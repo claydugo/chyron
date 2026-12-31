@@ -1,0 +1,42 @@
+name: New CLI harness request
+description: Request or propose status line or tmux hook support for another coding agent CLI
+labels: [enhancement]
+body:
+  - type: input
+    id: homepage
+    attributes:
+      label: CLI name and homepage
+      description: Link to the coding agent CLI repository or documentation.
+      placeholder: https://github.com/org/cli
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mechanism
+    attributes:
+      label: How the CLI exposes status lines
+      options:
+        - Command stdin JSON
+        - MCP UI tree
+        - TypeScript / JS plugin API
+        - Hooks only (tmux alerts)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: payload
+    attributes:
+      label: Sample status payload or plugin API snippet
+      description: Paste a sanitized status payload or link to the plugin API docs.
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    id: hooks
+    attributes:
+      label: Hook events for tmux state (optional)
+      description: Link to hook docs or sample event payloads if the CLI supports hooks.
+    validations:
+      required: false

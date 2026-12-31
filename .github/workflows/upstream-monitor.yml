@@ -1,0 +1,106 @@
+name: Upstream Monitor
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ts-integrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Typecheck Pi and OpenCode plugins against latest npm types
+        run: |
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          npm --prefix "$tmp" install --no-save --no-audit --no-fund \
+            typescript \
+            @types/node \
+            @earendil-works/pi-ai \
+            @earendil-works/pi-coding-agent \
+            @earendil-works/pi-tui \
+            @opencode/plugin \
+            @opentui/solid \
+            solid-js
+          cat <<EOF > "$tmp/tsconfig.json"
+          {
+            "compilerOptions": {
+              "noEmit": true,
+              "target": "ES2022",
+              "module": "ESNext",
+              "moduleResolution": "Bundler",
+              "skipLibCheck": true,
+              "strict": false,
+              "typeRoots": ["$tmp/node_modules/@types"],
+              "paths": {
+                "*": ["$tmp/node_modules/*"]
+              }
+            },
+            "files": [
+              "$PWD/integrations/pi/chyron.ts",
+              "$PWD/integrations/opencode/chyron.ts",
+              "$PWD/integrations/opencode/tui.ts"
+            ]
+          }
+          EOF
+          "$tmp/node_modules/.bin/tsc" -p "$tmp/tsconfig.json"
+
+  rust-beta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: beta
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: beta
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories licenses bans sources
+
+  report:
+    needs: [ts-integrations, rust-beta, advisories]
+    if: always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TS_RESULT: ${{ needs.ts-integrations.result }}
+      BETA_RESULT: ${{ needs.rust-beta.result }}
+      ADV_RESULT: ${{ needs.advisories.result }}
+    steps:
+      - name: Open or update deduped upstream-breakage issue
+        run: |
+          body=$(printf 'Scheduled upstream monitor failed.\n\n- `ts-integrations`: %s\n- `rust-beta`: %s\n- `advisories`: %s\n\nRun: %s\n' \
+            "$TS_RESULT" "$BETA_RESULT" "$ADV_RESULT" "$RUN_URL")
+          gh label create upstream-breakage --color B60205 --description "Detected by weekly upstream monitor" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --label upstream-breakage --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "Upstream compatibility or advisory failure" \
+              --label upstream-breakage \
+              --body "$body"
+          fi

@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a rendering bug, crash, or broken CLI integration
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Coding agent CLI
+      options:
+        - Claude Code
+        - Codex CLI
+        - Antigravity CLI
+        - Pi
+        - Grok Build
+        - Gemini CLI
+        - Hermes Agent
+        - OpenCode
+        - Other / standalone
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: chyron version
+      description: Output of `chyron --version`
+      placeholder: chyron 0.2.0
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS, terminal, and tmux version
+      placeholder: Ubuntu 26.04 / Ghostty / tmux 3.5a
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `chyron doctor`
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction (sanitized config or stdin JSON)
+      description: Remove any private paths, tokens, or secrets before posting.
+      render: json
+    validations:
+      required: false

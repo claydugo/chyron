@@ -8,8 +8,9 @@
 - [ ] Color scheme
 - [ ] CLI harness
 - [ ] Bug fix or feature
+- [ ] Docs or CI
 
-## Checklist
+## Verification
 
 - [ ] `cargo fmt --check`
 - [ ] `cargo clippy --locked --all-targets -- -D warnings`
