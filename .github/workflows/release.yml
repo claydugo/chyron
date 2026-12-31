@@ -66,3 +66,78 @@ jobs:
         with:
           merge-multiple: true
       - run: gh release create "$TAG" chyron-*.tar.gz* install.sh --repo "$GITHUB_REPOSITORY" --generate-notes
+
+  homebrew:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Update claydugo/homebrew-tap formula
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN is not set; skipping Homebrew tap update."
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          DARWIN_ARM=$(awk '{print $1}' "chyron-aarch64-apple-darwin-$TAG.tar.gz.sha256")
+          DARWIN_X64=$(awk '{print $1}' "chyron-x86_64-apple-darwin-$TAG.tar.gz.sha256")
+          LINUX_ARM=$(awk '{print $1}' "chyron-aarch64-unknown-linux-musl-$TAG.tar.gz.sha256")
+          LINUX_X64=$(awk '{print $1}' "chyron-x86_64-unknown-linux-musl-$TAG.tar.gz.sha256")
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/claydugo/homebrew-tap.git" tap
+          cat <<EOF > tap/Formula/chyron.rb
+          class Chyron < Formula
+            desc "Customizable TOML status line and tmux tracker for coding agent CLIs"
+            homepage "https://github.com/claydugo/chyron"
+            version "$VERSION"
+            license "MIT"
+
+            on_macos do
+              on_arm do
+                url "https://github.com/claydugo/chyron/releases/download/$TAG/chyron-aarch64-apple-darwin-$TAG.tar.gz"
+                sha256 "$DARWIN_ARM"
+              end
+
+              on_intel do
+                url "https://github.com/claydugo/chyron/releases/download/$TAG/chyron-x86_64-apple-darwin-$TAG.tar.gz"
+                sha256 "$DARWIN_X64"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "https://github.com/claydugo/chyron/releases/download/$TAG/chyron-aarch64-unknown-linux-musl-$TAG.tar.gz"
+                sha256 "$LINUX_ARM"
+              end
+
+              on_intel do
+                url "https://github.com/claydugo/chyron/releases/download/$TAG/chyron-x86_64-unknown-linux-musl-$TAG.tar.gz"
+                sha256 "$LINUX_X64"
+              end
+            end
+
+            def install
+              bin.install "chyron"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/chyron --version")
+              output = pipe_output("#{bin}/chyron", '{"model":{"display_name":"Opus"}}')
+              assert_match "Opus", output
+            end
+          end
+          EOF
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/chyron.rb
+          if git diff --cached --quiet; then
+            echo "Formula/chyron.rb is already up to date."
+            exit 0
+          fi
+          git commit -m "Update chyron to $VERSION"
+          git push origin main

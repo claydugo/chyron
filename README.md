@@ -2,8 +2,8 @@
 
 A fast, local status line and tmux alert tracker for coding agent CLIs. Show context left before auto-compact, prompt cache expiry, rate-limit pace, git/jj state, and PR status from one TOML config.
 
-- Status line and tmux alerts: Claude Code, Codex CLI, Antigravity CLI, Pi, Grok Build
-- Tmux alerts (`working`, `blocked`, `done`): Gemini CLI, Hermes Agent, OpenCode
+- Status line and tmux alerts: Claude Code, Codex CLI, Antigravity CLI, Pi, Grok Build, OpenCode
+- Tmux alerts (`working`, `blocked`, `done`): Gemini CLI, Hermes Agent
 
 ![The power theme in a calm session and in a busy session](docs/themes/power.svg)
 
@@ -51,7 +51,7 @@ chyron install
 | Grok Build | `~/.grok/config.toml` | `~/.grok/hooks/chyron.json` |
 | Gemini CLI | None | `~/.gemini/settings.json` |
 | Hermes Agent | None | `~/.hermes/config.yaml` |
-| OpenCode | None | `~/.config/opencode/plugins/chyron.ts` |
+| OpenCode | `~/.config/opencode/plugins/chyron/tui.ts` | `~/.config/opencode/plugins/chyron/index.ts` |
 
 `chyron install` keeps your existing settings (and preserves comments in TOML and YAML files). On first edit, it saves a `*.chyron-backup` copy next to each existing file. Run `chyron uninstall` (with an optional `--target` or `--tmux`) to remove `chyron` and restore backups.
 

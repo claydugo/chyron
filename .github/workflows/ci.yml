@@ -68,6 +68,7 @@ jobs:
           node --check scripts/render-themes.mjs
           node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/pi/chyron.ts", "utf8"))); })' | node --input-type=module --check
           node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/opencode/chyron.ts", "utf8"))); })' | node --input-type=module --check
+          node -e 'import("node:module").then(async m => { const fs = await import("node:fs"); process.stdout.write(m.stripTypeScriptTypes(fs.readFileSync("integrations/opencode/tui.ts", "utf8"))); })' | node --input-type=module --check
           node -e '
             const fs = require("node:fs"), path = require("node:path");
             const files = ["README.md", "CONTRIBUTING.md", "docs/customize.md", "docs/reference.md", "docs/tmux.md", ".agents/skills/customize-chyron/SKILL.md", ".agents/skills/contribute-chyron/SKILL.md"];

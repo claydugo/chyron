@@ -145,7 +145,7 @@ hooks:
 
 ### OpenCode
 
-Run `chyron install --target opencode` (or `chyron install --tmux`) to install `~/.config/opencode/plugins/chyron.ts`, which maps `session.status`, `session.idle`, `permission.asked`, and `question.asked` events to `chyron tmux-state`.
+Run `chyron install --tmux --target opencode` (or `chyron install --tmux`) to install `~/.config/opencode/plugins/chyron/index.ts`, which maps `session.status`, `session.idle`, `permission.asked`, and `question.asked` events to `chyron tmux-state`. `chyron install --target opencode` installs the `prompt.footer` status line in `~/.config/opencode/plugins/chyron/tui.ts`.
 
 ### Grok Build
 

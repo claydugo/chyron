@@ -91,6 +91,10 @@ fn write_fixtures(
     std::fs::write(&grok, grok_text)?;
     std::fs::write(&config, "# look\ntheme = \"focus\" # calm\n")?;
     std::fs::write(
+        home.join(".tmux.conf"),
+        "set -g window-status-format '#I:#W#{@chyron_state}'\n",
+    )?;
+    std::fs::write(
         home.join(".config/chyron/themes/mine.toml"),
         "theme = \"minimal\"\ncolors = \"nord\"\nlines = [[\"model\"]]\n[palette]\ngood = \"#010203\"\n[segments.model]\nformat = \"[{name}](good) [x](hot)\"\n",
     )
@@ -121,7 +125,8 @@ fn install_doctor_set_and_uninstall_round_trip() -> Result<(), Box<dyn Error>> {
             && doctor.contains("✓  claude")
             && doctor.contains("✓  agy")
             && doctor.contains("✓  codex-mcp")
-            && doctor.contains("✓  grok"),
+            && doctor.contains("✓  grok")
+            && doctor.contains("✓  tmux-format  @chyron_state in "),
         "install, idempotent re-install, and doctor must cover all detected targets:\n{message}\n{again}\n{doctor}"
     );
     let installed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&settings)?)?;
@@ -266,45 +271,46 @@ fn tmux_state_sets_generic_pane_and_window_options() -> Result<(), Box<dyn Error
     std::fs::write(
         &stub,
         format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\nif [ \"$1\" = \"list-panes\" ]; then printf 'done\\nblocked\\n'; fi\n",
+            "#!/bin/sh\necho \"$*\" >> '{}'\nif [ \"$1\" = \"list-panes\" ]; then printf 'done\\nblocked\\n'; fi\nif [ \"$1\" = \"show-options\" ] && [ \"$2\" = \"-gw\" ]; then printf 'window-status-format \"#I:#W#{{@chyron_state}}\"\\n'; fi\n",
             log.display()
         ),
     )?;
     std::fs::set_permissions(&stub, PermissionsExt::from_mode(0o755))?;
     let path = format!("{}:/usr/bin:/bin", bin.display());
-    let env = [("PATH", path.as_str()), ("TMUX_PANE", "%7")];
+    let env = [
+        ("PATH", path.as_str()),
+        ("TMUX_PANE", "%7"),
+        ("TMUX", "/tmp/tmux-1000/default,1,0"),
+    ];
     let off = [
         ("PATH", path.as_str()),
         ("TMUX_PANE", "%7"),
         ("CHYRON_DISABLE", "1"),
     ];
-    let explicit = invoke(binary, &["tmux-state", "working"], &home, &env, "")?;
-    let hook = invoke(
-        binary,
+    let run_with = |args, vars, input| invoke(binary, args, &home, vars, input);
+    let explicit = run_with(&["tmux-state", "working"], &env, "")?;
+    let hook = run_with(
         &["tmux-state"],
-        &home,
         &env,
-        "{\"hookEventName\":\"PermissionRequest\"}",
+        r#"{"hookEventName":"PermissionRequest"}"#,
     )?;
-    let disabled = invoke(
-        binary,
+    let disabled = run_with(
         &["tmux-state"],
-        &home,
         &off,
-        "{\"hookEventName\":\"UserPromptSubmit\"}",
+        r#"{"hookEventName":"UserPromptSubmit"}"#,
     )?;
+    let doctor = run_with(&["doctor"], &env, "")?;
+    let logged = std::fs::read_to_string(&log)?;
+    let doctor_text = String::from_utf8_lossy(&doctor.stdout);
     assert!(
         explicit.status.success()
             && hook.status.success()
             && disabled.status.success()
-            && String::from_utf8_lossy(&hook.stdout) == "{}\n"
-            && String::from_utf8_lossy(&disabled.stdout) == "{}\n",
-        "tmux-state calls must succeed and emit empty JSON in hook mode"
-    );
-
-    let logged = std::fs::read_to_string(&log)?;
-    assert!(
-        logged.contains("set -p -t %7 @chyron_pane_state working")
+            && doctor.status.success()
+            && hook.stdout == b"{}\n"
+            && disabled.stdout == b"{}\n"
+            && doctor_text.contains("✓  tmux-format  @chyron_state active in tmux")
+            && logged.contains("set -p -t %7 @chyron_pane_state working")
             && logged.contains("set -p -t %7 @chyron_pane_state blocked")
             && logged.contains("set -w -t %7 @chyron_state blocked")
             && logged
@@ -312,7 +318,7 @@ fn tmux_state_sets_generic_pane_and_window_options() -> Result<(), Box<dyn Error
                 .filter(|line| line.contains("working"))
                 .count()
                 == 1,
-        "tmux-state must set generic @chyron_pane_state and @chyron_state options and honor CHYRON_DISABLE: {logged}"
+        "tmux-state and doctor must manage @chyron_state options and honor CHYRON_DISABLE: {logged}"
     );
     std::fs::remove_dir_all(&home)?;
     Ok(())
@@ -453,23 +459,25 @@ const TMUX_FIXTURES: [(&str, &str); 6] = [
     ),
 ];
 
-const TMUX_INSTALLED: [&str; 7] = [
+const TMUX_INSTALLED: [&str; 8] = [
     "Claude Code tmux hooks installed",
     "Antigravity CLI tmux hooks installed",
     "Codex CLI tmux hooks installed",
     "Gemini CLI tmux hooks installed",
     "Hermes Agent tmux hooks installed",
     "OpenCode now runs chyron",
+    "OpenCode tmux hooks installed",
     "Grok Build tmux hooks installed",
 ];
 
-const TMUX_DOCTOR: [&str; 8] = [
+const TMUX_DOCTOR: [&str; 9] = [
     "✓  claude-tmux",
     "✓  agy-tmux",
     "✓  codex-tmux",
     "✓  gemini",
     "✓  hermes",
     "✓  opencode",
+    "✓  opencode-tmux",
     "✓  grok",
     "✓  grok-tmux",
 ];
@@ -528,7 +536,10 @@ fn install_and_uninstall_tmux_hooks_preserve_user_hooks() -> Result<(), Box<dyn 
             && hook_count(".gemini/settings.json", "AfterAgent")? == Some(1)
             && hermes_after.contains("custom-hermes.sh")
             && !hermes_after.contains("tmux-state")
-            && !home.join(".config/opencode/plugins/chyron.ts").exists()
+            && !home
+                .join(".config/opencode/plugins/chyron/index.ts")
+                .exists()
+            && home.join(".config/opencode/plugins/chyron/tui.ts").exists()
             && !home.join(".grok/hooks/chyron.json").exists(),
         "uninstall --tmux must remove only chyron hooks and preserve statusLine and custom hooks"
     );

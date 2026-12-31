@@ -4,10 +4,12 @@ use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 const PI_EXTENSION: &str = include_str!("../integrations/pi/chyron.ts");
 const OPENCODE_PLUGIN: &str = include_str!("../integrations/opencode/chyron.ts");
+const OPENCODE_TUI: &str = include_str!("../integrations/opencode/tui.ts");
 const REFRESH_SECONDS: u64 = 10;
 const HERMES_EVENTS: [&str; 8] = [
     "pre_llm_call",
@@ -60,7 +62,7 @@ impl Target {
     pub const fn has_status_line(self) -> bool {
         matches!(
             self,
-            Self::Claude | Self::Antigravity | Self::Pi | Self::Codex | Self::Grok
+            Self::Claude | Self::Antigravity | Self::Pi | Self::Codex | Self::Grok | Self::Opencode
         )
     }
 
@@ -91,7 +93,7 @@ impl Target {
             Self::Pi => "extensions/chyron.ts",
             Self::Codex | Self::Grok => "config.toml",
             Self::Hermes => "config.yaml",
-            Self::Opencode => "plugins/chyron.ts",
+            Self::Opencode => "plugins/chyron/tui.ts",
         })
     }
 
@@ -101,17 +103,18 @@ impl Target {
             Self::Pi => install_extension(self, PI_EXTENSION),
             Self::Codex => install_codex(self),
             Self::Grok => install_grok(self),
-            Self::Gemini | Self::Hermes | Self::Opencode => self.install_tmux(),
+            Self::Opencode => install_extension(self, OPENCODE_TUI),
+            Self::Gemini | Self::Hermes => self.install_tmux(),
         }
     }
 
     pub fn uninstall(self) -> Result<String, String> {
         let mut output = match self {
             Self::Claude | Self::Antigravity => uninstall_json(self)?,
-            Self::Pi => uninstall_extension(self)?,
+            Self::Pi | Self::Opencode => uninstall_extension(self)?,
             Self::Codex => uninstall_codex(self)?,
             Self::Grok => uninstall_grok(self)?,
-            Self::Gemini | Self::Hermes | Self::Opencode => {
+            Self::Gemini | Self::Hermes => {
                 return uninstall_tmux_hooks(self, true);
             }
         };
@@ -126,7 +129,7 @@ impl Target {
             Self::Codex => install_codex_tmux(),
             Self::Gemini => install_gemini_tmux(),
             Self::Hermes => install_hermes_tmux(),
-            Self::Opencode => install_extension(self, OPENCODE_PLUGIN),
+            Self::Opencode => install_opencode_tmux(),
             Self::Grok => install_grok_tmux(),
             Self::Pi => Ok("Pi already includes tmux state in its chyron extension.\n".to_owned()),
         }
@@ -360,7 +363,50 @@ fn uninstall_extension(target: Target) -> Result<String, String> {
         return Ok(not_installed(target));
     }
     std::fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if matches!(target, Target::Opencode)
+        && let Some(parent) = path.parent()
+    {
+        let _ = std::fs::remove_dir(parent);
+    }
     Ok(format!("{} no longer runs chyron.\n", target.label()))
+}
+
+fn opencode_tmux_path() -> PathBuf {
+    Target::Opencode.directory().join("plugins/chyron/index.ts")
+}
+
+fn install_opencode_tmux() -> Result<String, String> {
+    let path = opencode_tmux_path();
+    let command = serde_json::to_string(&executable()?)
+        .map_err(|error| format!("cannot encode the executable path: {error}"))?;
+    let content = OPENCODE_PLUGIN.replace("\"__CHYRON_COMMAND__\"", &command);
+    if read(&path)?.as_deref() == Some(content.as_str()) {
+        return Ok("OpenCode tmux hooks are already installed.\n".to_owned());
+    }
+    let message = write_with_backup(&path, &content)?;
+    Ok(format!(
+        "{message}OpenCode tmux hooks installed ({}).\n",
+        path.display()
+    ))
+}
+
+fn uninstall_opencode_tmux(explicit: bool) -> Result<String, String> {
+    let path = opencode_tmux_path();
+    if !read(&path)?.is_some_and(|text| text.contains("const CHYRON_COMMAND = ")) {
+        return Ok(if explicit {
+            "OpenCode has no chyron tmux hooks.\n".to_owned()
+        } else {
+            String::new()
+        });
+    }
+    std::fs::remove_file(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::remove_dir(parent);
+    }
+    Ok(format!(
+        "OpenCode tmux hooks removed ({}).\n",
+        path.display()
+    ))
 }
 
 fn parse_toml(path: &Path, text: Option<&str>) -> Result<DocumentMut, String> {
@@ -877,7 +923,7 @@ fn uninstall_tmux_hooks(target: Target, explicit: bool) -> Result<String, String
                 String::new()
             });
         }
-        Target::Opencode => return uninstall_extension(target),
+        Target::Opencode => return uninstall_opencode_tmux(explicit),
         Target::Hermes => return uninstall_hermes_tmux(explicit),
         Target::Grok => return uninstall_grok_tmux(explicit),
         Target::Claude => Target::Claude.file(),
@@ -1050,9 +1096,8 @@ fn check_json_client(name: &str, path: &Path, require_enabled: bool) -> (bool, S
     }
 }
 
-fn check_extension_client(name: &str, target: Target) -> (bool, String) {
-    let path = target.file();
-    let Ok(text) = std::fs::read_to_string(&path) else {
+fn check_extension_path(name: &str, path: &Path) -> (bool, String) {
+    let Ok(text) = std::fs::read_to_string(path) else {
         return (
             true,
             format!("  -  {name:<12} not installed ({})", path.display()),
@@ -1299,16 +1344,15 @@ fn check_antigravity_tmux_hooks() -> (bool, String) {
             format!("  ✗  {:<12} invalid JSON in {}", "agy-tmux", path.display()),
         );
     };
-    let command = json
-        .get("chyron-tmux-state")
-        .and_then(Value::as_object)
-        .and_then(|group| {
-            group
-                .values()
-                .filter_map(Value::as_array)
-                .flatten()
-                .find_map(|entry| entry.get("command").and_then(Value::as_str))
-        });
+    let command = json.as_object().and_then(|groups| {
+        groups
+            .values()
+            .filter_map(Value::as_object)
+            .flat_map(|group| group.values())
+            .filter_map(Value::as_array)
+            .flatten()
+            .find_map(antigravity_hook_command)
+    });
     let Some(command) = command else {
         return (
             true,
@@ -1334,6 +1378,83 @@ fn check_antigravity_tmux_hooks() -> (bool, String) {
             format!("  ✓  {:<12} tmux hooks ({})", "agy-tmux", path.display()),
         )
     }
+}
+
+fn antigravity_hook_command(entry: &Value) -> Option<&str> {
+    if is_chyron_tmux_hook(entry) {
+        return entry.get("command").and_then(Value::as_str);
+    }
+    entry
+        .get("hooks")
+        .and_then(Value::as_array)
+        .and_then(|hooks| hooks.iter().find(|hook| is_chyron_tmux_hook(hook)))
+        .and_then(|hook| hook.get("command"))
+        .and_then(Value::as_str)
+}
+
+fn tmux_text_has_state(text: &str) -> bool {
+    text.contains("@chyron_state") || text.contains("@chyron_pane_state")
+}
+
+fn tmux_config_with_state() -> Option<PathBuf> {
+    let candidates = [
+        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".tmux.conf"),
+        config::base_directory("XDG_CONFIG_HOME", ".config").join("tmux/tmux.conf"),
+    ];
+    candidates.into_iter().find(|path| {
+        std::fs::read_to_string(path).is_ok_and(|contents| tmux_text_has_state(&contents))
+    })
+}
+
+fn active_tmux_has_state() -> bool {
+    for flags in [["show-options", "-gw"], ["show-options", "-g"]] {
+        let Ok(output) = Command::new("tmux")
+            .args(flags)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        else {
+            return false;
+        };
+        if output.status.success() && tmux_text_has_state(&String::from_utf8_lossy(&output.stdout))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn check_tmux_format() -> (bool, String) {
+    let in_tmux = std::env::var_os("TMUX").is_some_and(|value| !value.is_empty());
+    if in_tmux && active_tmux_has_state() {
+        return (
+            true,
+            format!("  ✓  {:<12} @chyron_state active in tmux", "tmux-format"),
+        );
+    }
+    if let Some(path) = tmux_config_with_state() {
+        let message = if in_tmux {
+            format!(
+                "  -  {:<12} @chyron_state in {}, reload tmux",
+                "tmux-format",
+                path.display()
+            )
+        } else {
+            format!(
+                "  ✓  {:<12} @chyron_state in {}",
+                "tmux-format",
+                path.display()
+            )
+        };
+        return (true, message);
+    }
+    (
+        true,
+        format!(
+            "  -  {:<12} @chyron_state not in tmux.conf (see docs/tmux.md)",
+            "tmux-format"
+        ),
+    )
 }
 
 pub fn doctor(source: Source) -> (bool, String) {
@@ -1366,14 +1487,16 @@ pub fn doctor(source: Source) -> (bool, String) {
         check_nested_tmux_client("claude-tmux", &Target::Claude.file()),
         check_json_client("agy", &Target::Antigravity.file(), true),
         check_antigravity_tmux_hooks(),
-        check_extension_client("pi", Target::Pi),
+        check_extension_path("pi", &Target::Pi.file()),
         check_codex_client(),
         check_nested_tmux_client("codex-tmux", &Target::Codex.directory().join("hooks.json")),
         check_nested_tmux_client("gemini", &Target::Gemini.file()),
         check_hermes_client(),
-        check_extension_client("opencode", Target::Opencode),
+        check_extension_path("opencode", &Target::Opencode.file()),
+        check_extension_path("opencode-tmux", &opencode_tmux_path()),
         check_grok_client(),
         check_nested_tmux_client("grok-tmux", &grok_hooks_path()),
+        check_tmux_format(),
     ] {
         healthy &= ok;
         lines.push(line);
